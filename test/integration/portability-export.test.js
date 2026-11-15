@@ -1705,19 +1705,26 @@ test('an export\'s status names no section until a worker checkpoints one, and a
     ORDER BY position DESC LIMIT 1`, [spaceId])).rows[0];
   await bypassing(`UPDATE record_event_feed SET position=greatest((SELECT max(position) FROM record_event_feed)+1,9007199254740993)
     WHERE event_id=$1`, [eventId]);
+  // Refused as a permanent conflict, which no transport reports as retryable.
+  const refusal = error => error instanceof AuthorityError && error.code === 'CONFLICT'
+    && JSON.stringify(classifyError(error, true)) === JSON.stringify({ code: 'CONFLICT', retryable: false });
   try {
-    await assert.rejects(portability.submitExport(actor, spaceId), { name: 'AuthorityError', code: 'UNPROCESSABLE' });
+    await assert.rejects(portability.submitExport(actor, spaceId), refusal);
   } finally { await bypassing('UPDATE record_event_feed SET position=$2 WHERE event_id=$1', [eventId, position]); }
   assert.equal(await exports(), admitted);
-  // A watermark stored past 2^53 - 1 regardless: the export fails rather than seal a manifest that misstates it, and its
-  // status is refused rather than reported rounded (as 9007199254740992).
-  const unsafe = await portability.submitExport(actor, spaceId);
-  await bypassing('UPDATE portability_jobs SET watermark=9007199254740993 WHERE job_id=$1', [unsafe.jobId]);
+  // A watermark stored past 2^53 - 1 regardless: its status is refused the same way rather than reported rounded (as
+  // 9007199254740992), yet the owner's cancellation still commits, and a worker fails such an export rather than seal a
+  // manifest that misstates it.
+  const state = async jobId => (await pool.query('SELECT state,failure_code FROM portability_jobs WHERE job_id=$1', [jobId])).rows[0];
+  const [cancelled, unsafe] = [await portability.submitExport(actor, spaceId), await portability.submitExport(actor, spaceId)];
+  await bypassing('UPDATE portability_jobs SET watermark=9007199254740993 WHERE job_id=ANY($1)', [[cancelled.jobId, unsafe.jobId]]);
+  await assert.rejects(portability.exportStatus(actor, spaceId, cancelled.jobId), refusal);
+  await assert.rejects(portability.cancelExport(actor, spaceId, cancelled.jobId), refusal);
+  assert.deepEqual(await state(cancelled.jobId), { state: 'cancelled', failure_code: null });
   await drain();
-  await assert.rejects(portability.exportStatus(actor, spaceId, unsafe.jobId), /cannot carry exactly: 9007199254740993/);
-  assert.deepEqual((await pool.query('SELECT state,failure_code FROM portability_jobs WHERE job_id=$1', [unsafe.jobId])).rows[0],
-    { state: 'failed', failure_code: 'UNPROCESSABLE' });
-  await bypassing('UPDATE portability_jobs SET watermark=0 WHERE job_id=$1', [unsafe.jobId]);
+  await assert.rejects(portability.exportStatus(actor, spaceId, unsafe.jobId), /cannot report exactly: 9007199254740993/);
+  assert.deepEqual(await state(unsafe.jobId), { state: 'failed', failure_code: 'UNPROCESSABLE' });
+  await bypassing('UPDATE portability_jobs SET watermark=0 WHERE job_id=ANY($1)', [[cancelled.jobId, unsafe.jobId]]);
   // So does any integer a row carries: here a source's original byte size.
   await sources.ingestText(actor, spaceId, 'alpha', { idempotencyKey: `unsafe-${randomUUID()}`, text: 'Sized.' });
   await bypassing('UPDATE original_objects SET byte_size=9007199254740993 WHERE space_id=$1', [spaceId]);

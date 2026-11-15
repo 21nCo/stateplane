@@ -322,13 +322,19 @@ const STATUS = `SELECT j.*,${SNAPSHOT_AT},${utc('j.started_at')} AS started_text
     WHEN j.state='running' AND j.attempts=0 THEN 'queued' ELSE j.state END AS effective,
     (SELECT count(*) FROM portability_parts p WHERE p.space_id=j.space_id AND p.job_id=j.job_id)::int AS parts_written
   FROM portability_jobs j WHERE j.space_id=$1 AND j.job_id=$2 AND j.kind='export'`;
+/** A stored integer as the status reports it: exact, as in the manifest, so one past 2^53 - 1 is refused, never rounded. */
+function reported(value: unknown): number {
+  const number = Number(value);
+  if (!Number.isSafeInteger(number))
+    throw new AuthorityError('CONFLICT', `The export holds an integer past 2^53 - 1, which its status cannot report exactly: ${String(value)}`);
+  return number;
+}
 function view(row: Row): PortabilityExportStatus {
   const sealed = row.effective === 'completed' ? { sha256: row.manifest_sha256 as string, partCount: Number(row.part_count) } : null;
   const checkpoint = row.checkpoint ?? {};
   return { jobId: row.job_id, kind: 'export', state: row.effective, failureCode: row.failure_code ?? null,
-    // Exact, as in the manifest: a stored integer past 2^53 - 1 is refused, never reported rounded.
-    boundary: { spaceId: row.space_id, watermark: exact(row.watermark), snapshotAt: row.snapshot_at, records: 'as-of-watermark',
-      evidence: 'as-of-snapshot', policyVersion: exact(row.policy_version), placementGeneration: exact(row.placement_generation),
+    boundary: { spaceId: row.space_id, watermark: reported(row.watermark), snapshotAt: row.snapshot_at, records: 'as-of-watermark',
+      evidence: 'as-of-snapshot', policyVersion: reported(row.policy_version), placementGeneration: reported(row.placement_generation),
       formatVersion: Number(row.format_version) },
     progress: { section: row.state === 'completed' || row.checkpoint === null ? null : exportSections[checkpoint.section] ?? null,
       partsWritten: Number(row.parts_written ?? 0), attempts: Number(row.attempts), runtimeMs: Number(checkpoint.runtimeMs ?? 0) },
@@ -413,7 +419,7 @@ export class PostgresPortabilityExports {
    * so is one held locked while the export is admitted); a
    * space with 2 unfinished or 4 held exports, or more unpublished record
    * events than 20 rounds publish, is refused with retryable BACKPRESSURE, and
-   * one whose event feed is past 2^53 - 1 with UNPROCESSABLE. A
+   * one whose event feed is past 2^53 - 1 with CONFLICT, never retryable. A
    * submission whose admission was sent but not acknowledged, or acknowledged
    * after its access expired once a worker had claimed the export, throws
    * `ExportAdmissionUnconfirmed` (a `CommitOutcomeUnknownError`, never
@@ -455,7 +461,7 @@ export class PostgresPortabilityExports {
             ORDER BY f.position DESC LIMIT 1) m WHERE c.space_id=$1`, [spaceId])).rows[0].w;
         // A feed position past 2^53 - 1 is one no manifest or status carries exactly: refused before anything is admitted.
         if (!Number.isSafeInteger(Number(watermark)))
-          throw new AuthorityError('UNPROCESSABLE', 'The space\'s event feed is past 2^53 - 1, which the export format cannot carry');
+          throw new AuthorityError('CONFLICT', 'The space\'s event feed is past 2^53 - 1, which the export format cannot carry');
         // Migration 051 stamps created_at with the database clock: the snapshot instant every evidence section is read at.
         const jobId = `exp_${randomUUID()}`;
         await db.query(`INSERT INTO portability_jobs(space_id,job_id,kind,principal_id,credential_id,policy_version,placement_generation,
@@ -563,8 +569,8 @@ export class PostgresPortabilityExports {
       const end = (state: string) => db.query('UPDATE portability_jobs SET state=$3 WHERE space_id=$1 AND job_id=$2', [...key, state]);
       if (['queued', 'running', 'completed'].includes(job.state) && job.lapsed) await end('expired');
       else if (job.state === 'queued' || job.state === 'running') await end('cancelled');
-      return view((await db.query(STATUS, key)).rows[0]);
-    });
+      return (await db.query(STATUS, key)).rows[0] as Row;
+    }).then(view); // After COMMIT: a status refused for its integers never rolls the cancellation back.
   }
 
   /**
