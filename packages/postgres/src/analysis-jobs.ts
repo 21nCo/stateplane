@@ -612,14 +612,14 @@ const TICK_MS = 60_000;
 const TAKE_MS = 100;
 /**
  * Round trips, with some to spare, of a claim (16 for analysis, 13 for an export), a page (13), a part (about 20), the
- * turn record (5), and a turn's slack to begin, a session a cut discarded replaced (4).
+ * turn record (5), a turn's slack to begin, a session a cut discarded replaced (4), and an expiry transaction (5) with one.
  */
-const CLAIM_TRIPS = 16, PAGE_TRIPS = 16, PART_TRIPS = 24, TAKE_TRIPS = 6, SLACK_TRIPS = 4;
-/** Send `sql` (by default one that changes nothing) and keep in `latency` the slowest round trip seen. */
-export async function timing<T extends Session>(db: T, latency?: { ms: number }, sql = 'SELECT 1'): Promise<T> {
+const CLAIM_TRIPS = 16, PAGE_TRIPS = 16, PART_TRIPS = 24, TAKE_TRIPS = 6, SLACK_TRIPS = 4, SLICE_TRIPS = 10;
+/** Send `sql` (by default one that changes nothing) and keep in `latency` the mean round trip of those seen. */
+export async function timing<T extends Session>(db: T, latency?: { ms: number; n?: number }, sql = 'SELECT 1'): Promise<T> {
   const sent = performance.now();
   await db.query(sql);
-  if (latency) latency.ms = Math.max(latency.ms, performance.now() - sent);
+  if (latency) { latency.n = (latency.n ?? 0) + 1; latency.ms += (performance.now() - sent - latency.ms) / latency.n; }
   return db;
 }
 /** Bound the transaction's lock waits; with `latency`, its round trip is measured too. */
@@ -644,7 +644,7 @@ export const lockedOut = (error: unknown) => (error as { code?: unknown } | null
  *
  * The same step writes owner space exports (`PortabilityExportWorker`,
  * docs/portability-export.md#worker). Every step first ends expired jobs of
- * each kind, each in a slice of its own (a tenth of the budget or more, within the
+ * each kind, each in a slice of its own (a tenth of the budget, within the
  * preparation time), whichever kind claims first, and a finished pass is not
  * repeated. A job of either kind ends by its state alone and its result goes
  * in committed batches, so every slice makes progress, and a pass its slice
@@ -690,23 +690,22 @@ export class PostgresAnalysisWorker {
     };
     // An invalid origin connection limit fails analysis at every step, whatever is due, and never stops exports.
     await settle('analysis', async () => this.#slots);
-    // Preparation ends by `readyBy()`, which leaves the turn record and the larger turn (a claim, a page or part, its lease
+    // Preparation ends by `readyBy()`, which leaves the turn record and the smaller turn (a claim, a page or part, its lease
     // release and the slack to begin) at the round trip measured so far: first in the step's first expiry transaction,
-    // then by each probe. On loopback, one page or part and its release. First each kind's
+    // then by each probe; the turn record leaves the larger. On loopback, one page or part and its release. First each kind's
     // expiry, every step, in a slice of its own: a tenth of the budget, and at most two fifths of the preparation time
     // left for the first kind and two thirds of what is then left for the second, so both slices fit at the 2 s minimum
-    // (120 ms each there when both are used up) and the probes keep the rest; yet never less than a quarter, then a third,
-    // of that time, so a larger budget holds a pass over a network. An export's parts go in committed batches, so every
+    // (120 ms each there when both are used up) and the probes keep the rest; yet never less than an expiry transaction
+    // and a session replaced take at the round trip measured. An export's parts go in committed batches, so every
     // slice makes progress however large the export. Then each kind's due probe, bounded alone: a kind whose probe is
     // locked out or fails (reported) is not due this step, and one left unprobed or whose probe is cut short is due
     // with its wait unknown. A job of either kind ends by its state alone and its result goes in committed batches, so
     // cleanup never makes a kind due: an expiry pass its slice did not finish continues only in what both turns leave.
-    const latency = { ms: 0 }, trips = (n: number) => Math.ceil(n * latency.ms);
+    const latency = { ms: 0, n: 0 }, trips = (n: number) => Math.ceil(n * latency.ms);
     const least = () => ({ analysis: Math.max(MIN_PAGE_MS, trips(PAGE_TRIPS)), exports: Math.max(MIN_PAGE_MS, trips(PART_TRIPS)) });
     const turnMs = (kind: 'analysis' | 'exports') =>
       RELEASE_MS + Math.max(PREPARE_SLACK_MS, trips(SLACK_TRIPS)) + trips(CLAIM_TRIPS) + least()[kind];
-    const reserve = () => Math.max(turnMs('analysis'), turnMs('exports'));
-    const readyBy = () => end - reserve() - Math.max(TAKE_MS, trips(TAKE_TRIPS));
+    const readyBy = () => end - Math.min(turnMs('analysis'), turnMs('exports')) - Math.max(TAKE_MS, trips(TAKE_TRIPS));
     const unfinished = new Set<'analysis' | 'exports'>();
     const finishing = (pass: Promise<boolean>) => pass.catch((error: unknown) => { if (ended(error)) return false; throw error; });
     const kinds = [
@@ -719,8 +718,7 @@ export class PostgresAnalysisWorker {
     if (this.#alternate) kinds.reverse();
     for (const [i, { kind, expire }] of kinds.entries()) {
       const ready = readyBy() - Date.now();
-      const slice = Math.max(Math.min(Math.floor(budgetMs / 10), Math.floor(ready * (i === 0 ? 2 / 5 : 2 / 3))),
-        Math.floor(ready / (4 - i)));
+      const slice = Math.max(Math.min(Math.floor(budgetMs / 10), Math.floor(ready * (i === 0 ? 2 / 5 : 2 / 3))), trips(SLICE_TRIPS));
       await settle(kind, async () => { if (!await finishing(expire(Date.now() + Math.max(0, slice)))) unfinished.add(kind); });
     }
     const due: { kind: 'analysis' | 'exports'; share: number; since: number }[] = [];
@@ -743,7 +741,7 @@ export class PostgresAnalysisWorker {
     else if (due.length === 2) {
       // A turn record cut short or locked out falls back to this worker's own turn; any other failure (a missing record, a
       // refused or failed statement) does too, and is reported once both kinds have run.
-      const exportsFirst = await this.#taking(end - reserve()).catch((error: unknown) => {
+      const exportsFirst = await this.#taking(end - Math.max(turnMs('analysis'), turnMs('exports'))).catch((error: unknown) => {
         if (!ended(error) && !lockedOut(error) && !failures.has('turn')) failures.set('turn', error);
         return this.#alternate === 1;
       });

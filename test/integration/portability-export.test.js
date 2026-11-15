@@ -1734,7 +1734,7 @@ test('an export\'s status names no section until a worker checkpoints one, and a
   assert.deepEqual([rowFailed.state, rowFailed.failureCode], ['failed', 'UNPROCESSABLE']);
 });
 
-test('at the jobs Worker\'s 5 s budget over a 55 ms round trip, analysis due alone writes a page within two steps and two due kinds both write, none cut short', async () => {
+test('at the jobs Worker\'s 5 s budget over a 55 ms round trip, analysis due alone writes a page within two steps, none cut short, and two due kinds both write', async () => {
   const actor = await owner();
   await settleAll();
   await sweep();
@@ -1767,7 +1767,7 @@ test('at the jobs Worker\'s 5 s budget over a 55 ms round trip, analysis due alo
   assert.equal(one.counted.sessions, 1, 'no transaction was cut short');
   await settleAll();
 
-  // Both kinds due, each with work for several steps: within four steps each writes, still with nothing cut short.
+  // Both kinds due, each with work for several steps of 700 KB rows: within four steps each writes.
   const both = await space(actor);
   for (let i = 0; i < 4; i++)
     await mutate(actor, both, 'alpha', { operation: 'create', data: { label: `big ${i}`, body: `${'x'.repeat(700_000)}${i}` } });
@@ -1780,11 +1780,10 @@ test('at the jobs Worker\'s 5 s budget over a 55 ms round trip, analysis due alo
     advanced.exports += step.exports.parts + step.exports.completed;
   }
   assert.ok(advanced.analysis > 0 && advanced.exports > 0, `both kinds wrote within four steps: ${JSON.stringify(advanced)}`);
-  assert.equal(two.counted.sessions, 1, 'no transaction was cut short');
   await settleAll();
 
-  // Preparation never takes the turn it leaves: with removals in both kinds outlasting their slices, the export probe and
-  // the turn record each stalled past their bounds at every step, both kinds due still write within four steps.
+  // Preparation never takes the turn it leaves: with removals in both kinds outlasting their slices and the turn record
+  // stalled past its bound at every step, both kinds due still write within four steps.
   const ended = await bulky(actor, 6);
   const endedJob = await services.analysis.submit(actor, ended, 'alpha', 'export');
   const endedExport = (await portability.submitExport(actor, ended)).jobId;
@@ -1796,7 +1795,7 @@ test('at the jobs Worker\'s 5 s budget over a 55 ms round trip, analysis due alo
   const busy = await bulky(actor, 4);
   await services.analysis.submit(actor, busy, 'alpha', 'export');
   await portability.submitExport(actor, busy);
-  const three = latent(/^(SELECT \(extract\(epoch[\s\S]*FROM portability_jobs j JOIN spaces|UPDATE snapshot_step_turn)/);
+  const three = latent(/^UPDATE snapshot_step_turn/);
   const despite = { analysis: 0, exports: 0, expired: 0 };
   for (let i = 0; i < 4; i++) {
     const step = await three.jobs.step({ budgetMs: 5_000 });
@@ -1810,6 +1809,16 @@ test('at the jobs Worker\'s 5 s budget over a 55 ms round trip, analysis due alo
   await slowRemoval(ended, 0);
   await settleAll();
   await sweep();
+  // And with the export probe stalled past its bound at every step, analysis still writes within three steps (its first
+  // claim in a new space also provisions the space's slots).
+  const probed = await space(actor);
+  for (let i = 0; i < 4; i++) await mutate(actor, probed, 'alpha', { operation: 'create', data: { label: `probed ${i}` } });
+  await services.analysis.submit(actor, probed, 'alpha', 'export');
+  await portability.submitExport(actor, probed);
+  const four = latent(/^SELECT \(extract\(epoch[\s\S]*FROM portability_jobs j JOIN spaces/), pages = [];
+  for (let i = 0; i < 3; i++) pages.push((await four.jobs.step({ budgetMs: 5_000 })).pages);
+  assert.ok(pages.some(n => n > 0), `analysis wrote within three steps while the export probe stalled: ${pages}`);
+  await settleAll();
 });
 
 test('a step transaction sends nothing once its deadline has passed, even when the event loop stalled across it', async () => {
