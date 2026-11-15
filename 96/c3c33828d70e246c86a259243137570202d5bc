@@ -1,0 +1,28 @@
+packages/postgres/src/analysis-jobs.ts
+  s_766afd8643df57::t_267c01ea7bcf4a 84-87,90-94,613-619,621,625-627,647,693-695,704-709,713,715-716,721,728-729,740,746,754-755,761,821,825
+packages/postgres/src/portability-exports.ts
+  s_766afd8643df57::t_19945237a77d9a 6,711,715
+test/integration/portability-export.test.js
+  s_766afd8643df57::t_eb39dd721e6ef4 1744,1749-1753,1785-1826
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "96c3c33828d70e246c86a259243137570202d5bc",
+  "prompts": {},
+  "humans": {
+    "h_bdc5b81c173ee9": {
+      "author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  },
+  "sessions": {
+    "s_766afd8643df57": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e0cb5c98-16dc-4dd1-bdd9-e2f2d1a8c25d",
+        "model": "unknown"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
