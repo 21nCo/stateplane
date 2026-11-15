@@ -1741,12 +1741,16 @@ test('at the jobs Worker\'s 5 s budget over a 55 ms round trip, analysis due alo
   assert.equal(await worker().expire(Date.now() + 30_000, { expired: 0, claimed: 0, pages: 0, completed: 0, failed: 0 }), true);
   // Every statement waits 55 ms before it is sent, as over a network with that round trip. Sessions are counted: a
   // transaction its deadline cut short discards its session and cancels from another, so it shows as a new one.
-  const latent = () => {
+  const latent = (stalled = /^$/) => {
     const own = newPool(1), counted = { sessions: 0 };
     own.on('connect', client => {
       counted.sessions++;
       const query = client.query.bind(client);
-      client.query = async (...args) => { await new Promise(resolve => setTimeout(resolve, 55)); return query(...args); };
+      client.query = async (sql, ...rest) => {
+        const ms = stalled.test(typeof sql === 'string' ? sql.trim() : '') ? 3_000 : 55;
+        await new Promise(resolve => setTimeout(resolve, ms));
+        return query(sql, ...rest);
+      };
     });
     return { jobs: new PostgresAnalysisWorker(own, { originConnectionLimit: 5 }), counted };
   };
@@ -1778,4 +1782,46 @@ test('at the jobs Worker\'s 5 s budget over a 55 ms round trip, analysis due alo
   assert.ok(advanced.analysis > 0 && advanced.exports > 0, `both kinds wrote within four steps: ${JSON.stringify(advanced)}`);
   assert.equal(two.counted.sessions, 1, 'no transaction was cut short');
   await settleAll();
+
+  // Preparation never takes the turn it leaves: with removals in both kinds outlasting their slices, the export probe and
+  // the turn record each stalled past their bounds at every step, both kinds due still write within four steps.
+  const ended = await bulky(actor, 6);
+  const endedJob = await services.analysis.submit(actor, ended, 'alpha', 'export');
+  const endedExport = (await portability.submitExport(actor, ended)).jobId;
+  await settleAll();
+  await pastExpiry([endedExport]);
+  await bypassing(`UPDATE analysis_jobs SET created_at=created_at-interval '2 days',started_at=started_at-interval '2 days',
+    finished_at=finished_at-interval '2 days',expires_at=clock_timestamp()-interval '1 second' WHERE job_id=$1`, [endedJob.jobId]);
+  await slowRemoval(ended, 300);
+  const busy = await bulky(actor, 4);
+  await services.analysis.submit(actor, busy, 'alpha', 'export');
+  await portability.submitExport(actor, busy);
+  const three = latent(/^(SELECT \(extract\(epoch[\s\S]*FROM portability_jobs j JOIN spaces|UPDATE snapshot_step_turn)/);
+  const despite = { analysis: 0, exports: 0, expired: 0 };
+  for (let i = 0; i < 4; i++) {
+    const step = await three.jobs.step({ budgetMs: 5_000 });
+    despite.analysis += step.pages + step.completed;
+    despite.exports += step.exports.parts + step.exports.completed;
+    despite.expired += step.expired + step.exports.expired;
+  }
+  assert.equal(despite.expired, 2, 'both ended jobs were ended');
+  assert.ok(await held(ended) > 0, 'the removal outlasted the steps');
+  assert.ok(despite.analysis > 0 && despite.exports > 0, `both kinds wrote within four steps: ${JSON.stringify(despite)}`);
+  await slowRemoval(ended, 0);
+  await settleAll();
+  await sweep();
+});
+
+test('a step transaction sends nothing once its deadline has passed, even when the event loop stalled across it', async () => {
+  const { within } = await import('../../packages/postgres/dist/analysis-jobs.js');
+  const { inTransaction, DeadlineExceededError } = await import('../../packages/postgres/dist/faults.js');
+  const own = newPool(1), sent = [];
+  own.on('connect', client => {
+    const query = client.query.bind(client);
+    client.query = (sql, ...rest) => { sent.push(typeof sql === 'string' ? sql.trim() : sql.text); return query(sql, ...rest); };
+  });
+  // The body runs past the deadline without yielding, so no timer has fired when it returns: COMMIT is never sent.
+  await assert.rejects(inTransaction(own, async db => { await db.query('SELECT 1'); spin(300); return 1; }, within(Date.now() + 150)),
+    DeadlineExceededError);
+  assert.ok(!sent.includes('COMMIT'), sent.join(' | '));
 });

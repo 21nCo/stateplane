@@ -3,7 +3,7 @@ import { exportSections, portabilityFormat, portabilityFormatVersion } from '@st
 import type { ExportManifest, VerifiedCredential } from '@stateplane/contracts';
 import { AuthorityError, CommitOutcomeUnknownError } from './index.js';
 import type { AuthorityScope } from './index.js';
-import { ended, finalCheck, within, lockedOut, probing, publish, released, turnBound } from './analysis-jobs.js';
+import { ended, finalCheck, within, lockedOut, probing, publish, released, timing, turnBound } from './analysis-jobs.js';
 import type { Deadline } from './analysis-jobs.js';
 import { DeadlineExceededError, inTransaction } from './faults.js';
 import type { PoolLike, Session } from './faults.js';
@@ -708,10 +708,11 @@ export class PortabilityExportWorker {
    * waits at most the probe's lock bound. True once nothing is left to end or
    * remove.
    */
-  async expire(until: number, result: PortabilityStep, lockBound = false): Promise<boolean> {
+  async expire(until: number, result: PortabilityStep, lockBound = false, latency?: { ms: number }): Promise<boolean> {
     const passed: string[] = [];
     while (Date.now() < until) {
       const done = await inTransaction(this.pool, async db => {
+        if (latency && !latency.ms) await timing(db, latency);
         if (lockBound) await probing(db);
         const due = (await db.query(ENDING[0])).rows[0] ?? (await db.query(ENDING[1])).rows[0];
         if (due) {
