@@ -63,6 +63,17 @@ test('the manifest schema refuses a malformed manifest', () => {
   }
 });
 
+test('every integer of the format is at most 2^53 - 1, where a JSON number is still exact, as the verifier holds it', () => {
+  for (const [at, accepted] of [[Number.MAX_SAFE_INTEGER, true], [2 ** 53, false]]) {
+    // A count and a positive of the manifest.
+    for (const change of [m => { m.boundary.watermark = at; }, m => { m.space.policyVersion = at; }]) {
+      const value = manifest();
+      change(value);
+      assert.equal(valid(value), accepted, `${at}: ${change}`);
+    }
+  }
+});
+
 test('a section line envelope is closed while its canonical JSON data\'s content is not inspected', () => {
   const record = ajv.getSchema(`${schema.$id}#/$defs/records`);
   const line = () => ({ collectionId: 'col_1', id: 'rec_1', keyMode: 'generated', key: 'rec_1', revision: 1,
@@ -111,6 +122,18 @@ const lines = {
     confirmedAt: null, revokedAt: null, grants: [{ collectionId: 'col_1', capabilities: ['records:read'], expiresAt: null }] })
 };
 const section = name => ajv.getSchema(`${schema.$id}#/$defs/${name}`);
+
+test('a section line\'s integers are at most 2^53 - 1, counts, positives and its own integer members alike', () => {
+  for (const [at, accepted] of [[Number.MAX_SAFE_INTEGER, true], [2 ** 53, false]]) {
+    for (const [kind, change] of [['records', l => { l.revision = at; }], ['sources', l => { l.original.byteSize = at; }],
+      ['claims', l => { l.revision = 2; l.previousRevision = at; }], ['extractions', l => { l.version = 2; l.previousVersion = at; }],
+      ['provenance', l => { l.source.extractionVersion = at; }], ['provenance', l => { l.source.endOffset = at; }]]) {
+      const line = lines[kind]();
+      change(line);
+      assert.equal(section(kind)(line), accepted, `${kind} at ${at}: ${change}`);
+    }
+  }
+});
 
 test('section lines the authority stores are accepted', () => {
   const accepted = {

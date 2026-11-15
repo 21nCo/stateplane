@@ -74,7 +74,8 @@ const MAX_PROVENANCE_ROW = MAX_PART_BYTES;
 const encoder = new TextEncoder();
 /**
  * Every integer of the format is a JSON number an importer must read exactly, so at most 2^53 - 1: a larger one parses
- * rounded, and an exporter refuses to write one rather than round it.
+ * rounded, and an exporter refuses to write one rather than round it. The schema states the same bound (maximum
+ * 9007199254740991 on `count`, `positive` and every other integer), so a manifest it accepts is never refused here for its size.
  */
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 const isPositive = (value: unknown): value is number => isCount(value) && value >= 1;

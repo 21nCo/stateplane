@@ -181,15 +181,17 @@ test('parts must be an array: null, a string or an array-like object is refused,
 
 test('integers verify up to 2^53 - 1, where a JSON number is still exact; a larger one is refused rather than rounded', async () => {
   const at = watermark => sealed(edit(m => { m.boundary.watermark = watermark; }));
-  assert.equal((await verifyExportManifest(...at(Number.MAX_SAFE_INTEGER))).ok, true);
-  // JSON.stringify writes 2^53 exactly; parsed back it is no longer a safe integer.
-  assert.equal((await verifyExportManifest(...at(2 ** 53))).ok, false);
+  // JSON.stringify writes 2^53 exactly; parsed back it is no longer a safe integer. The schema states the same bound.
+  for (const [watermark, ok] of [[Number.MAX_SAFE_INTEGER, true], [2 ** 53, false]]) {
+    assert.equal((await verifyExportManifest(...at(watermark))).ok, ok, `${watermark}`);
+    assert.equal(valid(JSON.parse(at(watermark)[0])), ok, `the schema at ${watermark}`);
+  }
   const [text] = at(0);
   const big = text.replace('"watermark":0', '"watermark":9007199254740993');
   assert.equal((await verifyExportManifest(big, sha(big))).ok, false, 'a watermark that parses rounded');
 });
 
-test('a provenance row continued across thousands of parts verifies in linear time, and an over-long row is refused', async () => {
+test('a provenance row continued across thousands of parts verifies, and an over-long row is refused', async () => {
   /** Provenance `contents`, each part listing the rows it ends, re-sealed and verified with those parts. */
   const check = async contents => {
     const value = manifest();
@@ -210,10 +212,10 @@ test('a provenance row continued across thousands of parts verifies in linear ti
   };
   const chunks = (line, count) => Array.from({ length: count }, (_, i) =>
     line.slice(Math.floor(i * line.length / count), Math.floor((i + 1) * line.length / count)));
-  // One row of a million characters in 4,000 parts: carried once, never copied again for every part.
-  const started = performance.now();
+  // One row of a million characters in 4,000 parts, its span read once the row ends. No wall-clock bound: per-part
+  // hashing dominates the time whether or not the row is copied per part, so no bound tells the two apart and holds
+  // under host load.
   assert.equal((await check(chunks(row(2, 5, 1_000_000), 4_000))).ok, true);
-  assert.ok(performance.now() - started < 10_000, `took ${Math.round(performance.now() - started)} ms`);
   const reversed = await check(chunks(row(5, 2, 1_000_000), 4_000));
   assert.deepEqual(reversed, { ok: false, reason: 'a provenance span starts after its end' });
   // A row longer than a part's limit is refused, whether it ends or is still unfinished when the limit passes.

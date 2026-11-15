@@ -727,7 +727,9 @@ export class PostgresAnalysisWorker {
     for (const { kind, expire } of kinds)
       if (unfinished.has(kind) && Date.now() < end)
         await settle(kind, () => finishing(expire(end, true)).catch((error: unknown) => { if (lockedOut(error)) return false; throw error; }));
-    if (failures.size > 1) throw new AggregateError([...failures.values()], 'The analysis and export steps failed');
+    // Named by what failed: either kind, or the turn record, which is neither kind's failure.
+    if (failures.size > 1) throw new AggregateError([...failures.values()], `The step's ${[...failures.keys()]
+      .map(key => key === 'turn' ? 'turn record' : key).join(' and ')} failed`);
     if (failures.size) throw [...failures.values()][0];
     return result;
   }

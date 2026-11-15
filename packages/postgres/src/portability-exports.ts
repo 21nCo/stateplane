@@ -326,8 +326,9 @@ function view(row: Row): PortabilityExportStatus {
   const sealed = row.effective === 'completed' ? { sha256: row.manifest_sha256 as string, partCount: Number(row.part_count) } : null;
   const checkpoint = row.checkpoint ?? {};
   return { jobId: row.job_id, kind: 'export', state: row.effective, failureCode: row.failure_code ?? null,
-    boundary: { spaceId: row.space_id, watermark: Number(row.watermark), snapshotAt: row.snapshot_at, records: 'as-of-watermark',
-      evidence: 'as-of-snapshot', policyVersion: Number(row.policy_version), placementGeneration: Number(row.placement_generation),
+    // Exact, as in the manifest: a stored integer past 2^53 - 1 is refused, never reported rounded.
+    boundary: { spaceId: row.space_id, watermark: exact(row.watermark), snapshotAt: row.snapshot_at, records: 'as-of-watermark',
+      evidence: 'as-of-snapshot', policyVersion: exact(row.policy_version), placementGeneration: exact(row.placement_generation),
       formatVersion: Number(row.format_version) },
     progress: { section: row.state === 'completed' || row.checkpoint === null ? null : exportSections[checkpoint.section] ?? null,
       partsWritten: Number(row.parts_written ?? 0), attempts: Number(row.attempts), runtimeMs: Number(checkpoint.runtimeMs ?? 0) },
@@ -411,7 +412,8 @@ export class PostgresPortabilityExports {
    * while the boundary is pinned (a busy space is retryable BACKPRESSURE, and
    * so is one held locked while the export is admitted); a
    * space with 2 unfinished or 4 held exports, or more unpublished record
-   * events than 20 rounds publish, is refused with retryable BACKPRESSURE. A
+   * events than 20 rounds publish, is refused with retryable BACKPRESSURE, and
+   * one whose event feed is past 2^53 - 1 with UNPROCESSABLE. A
    * submission whose admission was sent but not acknowledged, or acknowledged
    * after its access expired once a worker had claimed the export, throws
    * `ExportAdmissionUnconfirmed` (a `CommitOutcomeUnknownError`, never
@@ -451,6 +453,9 @@ export class PostgresPortabilityExports {
         const watermark = (await db.query(`SELECT COALESCE(max(m.position),0)::text AS w FROM collections c
           CROSS JOIN LATERAL (SELECT f.position FROM record_event_feed f WHERE f.space_id=c.space_id AND f.collection_id=c.collection_id
             ORDER BY f.position DESC LIMIT 1) m WHERE c.space_id=$1`, [spaceId])).rows[0].w;
+        // A feed position past 2^53 - 1 is one no manifest or status carries exactly: refused before anything is admitted.
+        if (!Number.isSafeInteger(Number(watermark)))
+          throw new AuthorityError('UNPROCESSABLE', 'The space\'s event feed is past 2^53 - 1, which the export format cannot carry');
         // Migration 051 stamps created_at with the database clock: the snapshot instant every evidence section is read at.
         const jobId = `exp_${randomUUID()}`;
         await db.query(`INSERT INTO portability_jobs(space_id,job_id,kind,principal_id,credential_id,policy_version,placement_generation,

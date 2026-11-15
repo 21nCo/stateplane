@@ -1446,8 +1446,9 @@ test('cleanup chooses its next ended job from the removal queue alone: retained 
   await bypassing(`UPDATE analysis_jobs SET created_at=created_at-interval '2 days',started_at=started_at-interval '2 days',
     finished_at=finished_at-interval '2 days',expires_at=clock_timestamp()-interval '1 second' WHERE job_id=$1`, [result.jobId]);
   assert.equal((await portability.cancelExport(actor, partial, cancelled)).state, 'cancelled');
-  // Both kinds keep live work: an analysis job and an export, each page or part taking 700 ms to write.
-  const busy = await bulky(actor, 6);
+  // Both kinds keep live work: an analysis job and an export, each page or part taking 700 ms to write. Twelve records,
+  // as the loop's steps write about two pages an analysis turn: the backlog is still unfinished when it is cancelled.
+  const busy = await bulky(actor, 12);
   const backlog = await services.analysis.submit(actor, busy, 'alpha', 'export');
   const live = (await portability.submitExport(actor, busy)).jobId;
   // The steps run on a pool that records each cleanup selection (the statement choosing the next job to end or clear).
@@ -1458,7 +1459,8 @@ test('cleanup chooses its next ended job from the removal queue alone: retained 
     client.query = (sql, values, ...rest) => {
       const text = typeof sql === 'string' ? sql : sql.text;
       if (/^\s*INSERT INTO (portability_parts|analysis_result_pages|analysis_result_manifests)/.test(text)) spin(700);
-      if (/FOR UPDATE (OF r,j )?SKIP LOCKED/.test(text)) selections.push([text, values]);
+      // A queue selection orders the queue and locks its first row; a claim's lock by key and a slot claim are not one.
+      if (/^\s*SELECT\b[^]*\bLIMIT 1\s+FOR UPDATE (OF r,j )?SKIP LOCKED$/.test(text)) selections.push([text, values]);
       return query(sql, values, ...rest);
     };
   });
@@ -1581,8 +1583,9 @@ function stalling(stalls) {
 }
 /** Every job of both kinds run to its end, as successive ticks would. */
 async function settleAll() {
+  const settling = worker();
   for (let i = 0; i < 200; i++) {
-    const step = await worker().step({ budgetMs: 10_000 });
+    const step = await settling.step({ budgetMs: 10_000 });
     if (!step.claimed && !step.exports.claimed) return;
   }
   throw new Error('jobs did not finish');
@@ -1658,6 +1661,15 @@ test('the cell\'s turn record falls back to the worker\'s own turn when locked o
   assert.ok(await written() > before, 'a kind still ran before the failure was reported');
   await settleAll();
   await due();
+  // With a kind's failure too (the exports' expiry pass refused), the step reports both, each named for what failed.
+  const refused = () => Object.assign(new Error('permission denied'), { code: '42501' });
+  await assert.rejects(worker(sql => {
+    if (/^\s*INSERT INTO (portability_parts|analysis_result_pages|analysis_result_manifests)/.test(sql)) spin(700);
+    if (/UPDATE snapshot_step_turn|ORDER BY j\.expires_at LIMIT 1 FOR UPDATE SKIP LOCKED/.test(sql)) throw refused();
+  }).step({ budgetMs: 2_000 }), error => error instanceof AggregateError && error.errors.length === 2
+    && /^The step's exports and turn record failed$/.test(error.message));
+  await settleAll();
+  await due();
   before = await written();
   await pool.query('DELETE FROM snapshot_step_turn');
   try {
@@ -1667,7 +1679,7 @@ test('the cell\'s turn record falls back to the worker\'s own turn when locked o
   await settleAll();
 });
 
-test('an export\'s status names no section until a worker checkpoints one, and an integer the format cannot carry fails it', async () => {
+test('an export\'s status names no section until a worker checkpoints one, and an integer the format cannot carry is refused, never rounded', async () => {
   await settleAll();
   const actor = await owner();
   const spaceId = await space(actor);
@@ -1686,12 +1698,26 @@ test('an export\'s status names no section until a worker checkpoints one, and a
   await drain();
   assert.equal((await progress()).section, null, 'completed');
 
-  // A watermark past 2^53 - 1 would round as a JSON number: the export fails rather than seal a manifest that misstates it.
+  // A space whose event feed is past 2^53 - 1, which a JSON number would round, is refused at submission: nothing admitted.
+  const exports = async () => Number((await pool.query(`SELECT count(*) FROM portability_jobs WHERE space_id=$1`, [spaceId])).rows[0].count);
+  const admitted = await exports();
+  const { event_id: eventId, position } = (await pool.query(`SELECT event_id,position FROM record_event_feed WHERE space_id=$1
+    ORDER BY position DESC LIMIT 1`, [spaceId])).rows[0];
+  await bypassing(`UPDATE record_event_feed SET position=greatest((SELECT max(position) FROM record_event_feed)+1,9007199254740993)
+    WHERE event_id=$1`, [eventId]);
+  try {
+    await assert.rejects(portability.submitExport(actor, spaceId), { name: 'AuthorityError', code: 'UNPROCESSABLE' });
+  } finally { await bypassing('UPDATE record_event_feed SET position=$2 WHERE event_id=$1', [eventId, position]); }
+  assert.equal(await exports(), admitted);
+  // A watermark stored past 2^53 - 1 regardless: the export fails rather than seal a manifest that misstates it, and its
+  // status is refused rather than reported rounded (as 9007199254740992).
   const unsafe = await portability.submitExport(actor, spaceId);
   await bypassing('UPDATE portability_jobs SET watermark=9007199254740993 WHERE job_id=$1', [unsafe.jobId]);
   await drain();
-  const failed = await portability.exportStatus(actor, spaceId, unsafe.jobId);
-  assert.deepEqual([failed.state, failed.failureCode], ['failed', 'UNPROCESSABLE']);
+  await assert.rejects(portability.exportStatus(actor, spaceId, unsafe.jobId), /cannot carry exactly: 9007199254740993/);
+  assert.deepEqual((await pool.query('SELECT state,failure_code FROM portability_jobs WHERE job_id=$1', [unsafe.jobId])).rows[0],
+    { state: 'failed', failure_code: 'UNPROCESSABLE' });
+  await bypassing('UPDATE portability_jobs SET watermark=0 WHERE job_id=$1', [unsafe.jobId]);
   // So does any integer a row carries: here a source's original byte size.
   await sources.ingestText(actor, spaceId, 'alpha', { idempotencyKey: `unsafe-${randomUUID()}`, text: 'Sized.' });
   await bypassing('UPDATE original_objects SET byte_size=9007199254740993 WHERE space_id=$1', [spaceId]);
