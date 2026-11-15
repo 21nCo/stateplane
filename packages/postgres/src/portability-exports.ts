@@ -3,7 +3,7 @@ import { exportSections, portabilityFormat, portabilityFormatVersion } from '@st
 import type { ExportManifest, VerifiedCredential } from '@stateplane/contracts';
 import { AuthorityError, CommitOutcomeUnknownError } from './index.js';
 import type { AuthorityScope } from './index.js';
-import { ended, finalCheck, lockedOut, probing, publish, released, turnBound } from './analysis-jobs.js';
+import { ended, finalCheck, within, lockedOut, probing, publish, released, turnBound } from './analysis-jobs.js';
 import type { Deadline } from './analysis-jobs.js';
 import { DeadlineExceededError, inTransaction } from './faults.js';
 import type { PoolLike, Session } from './faults.js';
@@ -665,11 +665,11 @@ export class PortabilityExportWorker {
    * When the export the claim takes next began waiting (epoch ms): admitted, since its admission or its lease's end,
    * unless another transaction holds its row or its space locked. Null when none is due.
    */
-  async waiting(until: number): Promise<number | null> {
-    const since = (await inTransaction(this.pool, async db => (await probing(db)).query(`SELECT (extract(epoch FROM
+  async waiting(until: number, latency?: { ms: number }): Promise<number | null> {
+    const since = (await inTransaction(this.pool, async db => (await probing(db, latency)).query(`SELECT (extract(epoch FROM
         (SELECT x.leased_until FROM (SELECT j.leased_until FROM portability_jobs j JOIN spaces s ON s.space_id=j.space_id
           WHERE ${CLAIMABLE} ORDER BY j.leased_until,j.created_at,j.job_id LIMIT 1 FOR SHARE OF j,s SKIP LOCKED) x))*1000)::float8 AS since`),
-    { deadline: until })).rows[0].since;
+    within(until))).rows[0].since;
     return since === null ? null : Number(since);
   }
 
@@ -681,17 +681,20 @@ export class PortabilityExportWorker {
     return this.turn(until, result);
   }
 
-  /** Claim due exports and write their parts until `until`, ending none (the snapshot step ends them in a slice of its own). */
-  async turn(until: number, result: PortabilityStep): Promise<PortabilityStep> {
+  /**
+   * Claim due exports and write their parts until `until`, ending none (the snapshot step ends them in a slice of its
+   * own), each claim only while the time left holds the claim (`claimMs`) and a part of at least `least`.
+   */
+  async turn(until: number, result: PortabilityStep, least = MIN_PART_MS, claimMs = 0): Promise<PortabilityStep> {
     const passed: string[] = [];
-    while (until - RELEASE_MS - Date.now() >= MIN_PART_MS) {
+    while (until - RELEASE_MS - Date.now() >= claimMs + least) {
       let job: Row | null | 'busy' | 'failed';
       try { job = await this.claim(until - RELEASE_MS, passed, until); } catch (error) { if (cutShort(error)) break; throw error; }
       if (job === null) break;
       if (job === 'failed') result.failed++;
       if (job === 'busy' || job === 'failed') continue;
       result.claimed++;
-      await this.run(job, until, result);
+      await this.run(job, until, result, least);
     }
     return result;
   }
@@ -720,7 +723,7 @@ export class PortabilityExportWorker {
           return due.expired ? 'expired' as const : 'unadmitted' as const;
         }
         return removeNext(db, 'exports', until, passed);
-      }, { deadline: until });
+      }, within(until));
       if (typeof done === 'string') result[done]++;
       else if (done !== null) result.removed += done;
       // Each export holding parts has had its batch this round: another round, or nothing is left.
@@ -740,7 +743,7 @@ export class PortabilityExportWorker {
     const next = (await inTransaction(this.pool, async db => (await probing(db)).query(`SELECT j.space_id,j.job_id
       FROM portability_jobs j JOIN spaces s ON s.space_id=j.space_id
       WHERE ${CLAIMABLE} AND NOT j.job_id=ANY($1::text[]) ORDER BY j.leased_until,j.created_at,j.job_id LIMIT 1
-      FOR SHARE OF j,s SKIP LOCKED`, [passed]), { deadline: until })
+      FOR SHARE OF j,s SKIP LOCKED`, [passed]), within(until))
       .catch((error: unknown) => { if (lockedOut(error)) return { rows: [] }; throw error; })).rows[0];
     if (!next) return null;
     passed.push(next.job_id);
@@ -759,7 +762,7 @@ export class PortabilityExportWorker {
       if (failure) { await this.fail(db, locked, failure); return 'failed' as const; }
       return Object.assign((await db.query(`UPDATE portability_jobs SET state='running',lease_id=$3,leased_until=$4,attempts=attempts+1
         WHERE space_id=$1 AND job_id=$2 RETURNING *`, [...pk(locked), randomUUID(), locked.until])).rows[0], { turn_end: bound });
-    }, { deadline: until }).catch((error: unknown) => {
+    }, within(until)).catch((error: unknown) => {
       // A space changing meanwhile refuses the claim: retry later.
       const code = (error as { code?: unknown }).code;
       if (code === '55P03' || code === '23514' || code === '40001') return 'busy' as const;
@@ -768,14 +771,17 @@ export class PortabilityExportWorker {
   }
 
   /** Write the claimed export's parts until it ends, its lease is lost or the budget ends; then give the lease back. */
-  private async run(claimed: Row, until: number, result: PortabilityStep): Promise<void> {
+  private async run(claimed: Row, until: number, result: PortabilityStep, least = MIN_PART_MS): Promise<void> {
     // Whether writing failed the step: a deadline that ended it did not.
     let failed = false;
     try {
-      while (until - RELEASE_MS - Date.now() >= MIN_PART_MS) {
+      // A part begins only while the time left holds the slowest one yet, and at least `least`, so none is routinely cut short.
+      for (let slowest = least; until - RELEASE_MS - Date.now() >= slowest;) {
+        const started = Date.now();
         let outcome: 'part' | 'advanced' | 'completed' | 'failed' | 'expired' | 'lost';
-        try { outcome = await inTransaction(this.pool, db => this.part(db, claimed), { deadline: until - RELEASE_MS }); }
+        try { outcome = await inTransaction(this.pool, db => this.part(db, claimed), within(until - RELEASE_MS)); }
         catch (error) { if (cutShort(error)) break; throw error; }
+        slowest = Math.max(slowest, Date.now() - started);
         if (outcome === 'part') result.parts++;
         if (outcome === 'part' || outcome === 'advanced') continue;
         if (outcome === 'completed') result.completed++;
@@ -788,7 +794,7 @@ export class PortabilityExportWorker {
       // give-back the deadline cut short is counted; any other failure is the step's, unless writing parts already failed it.
       await inTransaction(this.pool, db => db.query(`UPDATE portability_jobs SET leased_until=clock_timestamp()
         WHERE space_id=$1 AND job_id=$2 AND state='running' AND lease_id=$3 AND leased_until>clock_timestamp()`,
-      [...pk(claimed), claimed.lease_id]), { deadline: until }).catch((error: unknown) => {
+      [...pk(claimed), claimed.lease_id]), within(until)).catch((error: unknown) => {
         if (ended(error)) result.unreleased++;
         else if (!failed) throw error;
       });

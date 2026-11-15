@@ -1733,3 +1733,49 @@ test('an export\'s status names no section until a worker checkpoints one, and a
   const rowFailed = await portability.exportStatus(actor, spaceId, sized.jobId);
   assert.deepEqual([rowFailed.state, rowFailed.failureCode], ['failed', 'UNPROCESSABLE']);
 });
+
+test('at the jobs Worker\'s 5 s budget over a 55 ms round trip, analysis due alone writes a page within two steps and two due kinds both write, none cut short', async () => {
+  const actor = await owner();
+  await settleAll();
+  await sweep();
+  assert.equal(await worker().expire(Date.now() + 30_000, { expired: 0, claimed: 0, pages: 0, completed: 0, failed: 0 }), true);
+  // Every statement waits 55 ms before it is sent, as over a network with that round trip. Sessions are counted: a
+  // transaction its deadline cut short discards its session and cancels from another, so it shows as a new one.
+  const latent = () => {
+    const own = newPool(1), counted = { sessions: 0 };
+    own.on('connect', client => {
+      counted.sessions++;
+      const query = client.query.bind(client);
+      client.query = async (...args) => { await new Promise(resolve => setTimeout(resolve, 55)); return query(...args); };
+    });
+    return { jobs: new PostgresAnalysisWorker(own, { originConnectionLimit: 5 }), counted };
+  };
+  const alone = await space(actor);
+  for (let i = 0; i < 4; i++) await mutate(actor, alone, 'alpha', { operation: 'create', data: { label: `small ${i}` } });
+  await services.analysis.submit(actor, alone, 'alpha', 'export');
+  const one = latent();
+  const written = [];
+  for (let i = 0; i < 2; i++) {
+    const step = await one.jobs.step({ budgetMs: 5_000 });
+    written.push(step.pages + step.completed);
+  }
+  assert.ok(written.some(n => n > 0), `analysis wrote within two steps: ${written}`);
+  assert.equal(one.counted.sessions, 1, 'no transaction was cut short');
+  await settleAll();
+
+  // Both kinds due, each with work for several steps: within four steps each writes, still with nothing cut short.
+  const both = await space(actor);
+  for (let i = 0; i < 4; i++)
+    await mutate(actor, both, 'alpha', { operation: 'create', data: { label: `big ${i}`, body: `${'x'.repeat(700_000)}${i}` } });
+  await services.analysis.submit(actor, both, 'alpha', 'export');
+  await portability.submitExport(actor, both);
+  const two = latent(), advanced = { analysis: 0, exports: 0 };
+  for (let i = 0; i < 4; i++) {
+    const step = await two.jobs.step({ budgetMs: 5_000 });
+    advanced.analysis += step.pages + step.completed;
+    advanced.exports += step.exports.parts + step.exports.completed;
+  }
+  assert.ok(advanced.analysis > 0 && advanced.exports > 0, `both kinds wrote within four steps: ${JSON.stringify(advanced)}`);
+  assert.equal(two.counted.sessions, 1, 'no transaction was cut short');
+  await settleAll();
+});

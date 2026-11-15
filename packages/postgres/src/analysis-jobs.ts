@@ -5,8 +5,8 @@ import type { AuthorityScope } from './index.js';
 import { admit, aggregationBounds, analyticalSlots, declarations, describe, formatGroups, jsonBytes, parse, recheckWithin,
   statement, zones } from './aggregations.js';
 import type { Declared, Spec, ValueKind } from './aggregations.js';
-import { bounded, DeadlineExceededError, inTransaction } from './faults.js';
-import type { PoolLike, Session } from './faults.js';
+import { bounded, DeadlineExceededError, inTransaction, STATEMENT_MS } from './faults.js';
+import type { Limit, PoolLike, Session } from './faults.js';
 import { scalarString, utcInstant } from './schema.js';
 import { invalid, transact } from './sources.js';
 import type { Db } from './sources.js';
@@ -81,6 +81,16 @@ const MIN_PAGE_MS = 1_000;
 /** A step's least budget: the jobs tick's own step minimum, enough for its expiry pass, a claim and a page. */
 const MIN_STEP_MS = 2_000;
 const RELEASE_MS = 500;
+/**
+ * A step transaction's limit: it ends at `until`, then by an abort that cancels any statement in flight from another
+ * session, while each statement keeps the cell's statement bound (`STATEMENT_MS`). A deadline alone lowers that bound
+ * again before nearly every statement once it is less than `STATEMENT_MS` away, a round trip each; over a network that
+ * doubles a short transaction's time and cuts it short.
+ */
+export function within(until: number): Limit {
+  const left = until - Date.now();
+  return left <= 0 ? { deadline: until } : { deadline: until + STATEMENT_MS, signal: AbortSignal.timeout(left) };
+}
 const iso = (value: Date | null) => value === null ? null : new Date(value).toISOString();
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 const pk = (job: Row): string[] => [job.space_id, job.collection_id, job.job_id];
@@ -590,7 +600,10 @@ export interface AnalysisWorkerOptions {
  * is not due at all: probes and claims pass it over (`SKIP LOCKED`), so it never keeps first place.
  */
 const PROBE_LOCK_MS = 100;
-/** A due probe's whole bound, connection checkout, lock waits and execution together: an eighth of the smallest budget. */
+/**
+ * A due probe's least bound, connection checkout, lock waits and execution together: an eighth of the smallest budget.
+ * The first kind's probe may take half the preparation time left, the second's all of it.
+ */
 const PROBE_MS = 250;
 /** Time a step keeps, past its preparation, for the first turn to begin its page or part. */
 const PREPARE_SLACK_MS = 100;
@@ -598,10 +611,19 @@ const PREPARE_SLACK_MS = 100;
 const TURN_MS = MIN_PAGE_MS + RELEASE_MS + PREPARE_SLACK_MS;
 /** The cell jobs Worker's tick, which creates its worker afresh each time (deployment/workers/jobs.ts). */
 const TICK_MS = 60_000;
-/** The bound on reading and passing on the cell's turn record, kept back from preparation. */
+/** The time kept back from preparation for reading and passing on the cell's turn record, which may take all but a turn. */
 const TAKE_MS = 100;
-export async function probing<T extends Session>(db: T): Promise<T> {
+/**
+ * Round trips to the database, with some to spare, that a claim takes (its due read and the claim: 16 for analysis, 13
+ * for an export), a page (13) and a part (it reads each section with rows: about 20). With the round trip the probes
+ * measured, what a turn needs beyond the time the database itself spends.
+ */
+const CLAIM_TRIPS = 16, PAGE_TRIPS = 16, PART_TRIPS = 24;
+/** Bound the transaction's lock waits; with `latency`, its round trip, the slowest seen there, is measured too. */
+export async function probing<T extends Session>(db: T, latency?: { ms: number }): Promise<T> {
+  const sent = performance.now();
   await db.query(`SET LOCAL lock_timeout = '${PROBE_LOCK_MS}ms'`);
+  if (latency) latency.ms = Math.max(latency.ms, performance.now() - sent);
   return db;
 }
 export const lockedOut = (error: unknown) => (error as { code?: unknown } | null)?.code === '55P03';
@@ -632,7 +654,9 @@ export const lockedOut = (error: unknown) => (error as { code?: unknown } | null
  * row, space or collection is locked is not due). All of that ends early
  * enough to leave one turn; a kind whose probe is locked out or fails is not
  * due, and one left unprobed or cut short is due with its wait unknown. A
- * kind due alone takes the whole budget. Two due kinds share a step that has
+ * kind due alone takes the whole budget. A turn is a claim and a page or part,
+ * at the round trip the probes measured, so over a network every bound holds
+ * its transactions whole. Two due kinds share a step that has
  * room for a turn of each: the one waiting longer first, stopping at its
  * share (analysis three fifths, exports two fifths) yet leaving the other its
  * turn, and getting back what the other leaves unused. With room for one turn
@@ -671,43 +695,52 @@ export class PostgresAnalysisWorker {
     // Preparation ends by `readyBy`, which leaves the first turn one page or part and its lease release. First each kind's
     // expiry, every step, in a slice of its own: a tenth of the budget, and at most two fifths of the preparation time
     // left for the first kind and two thirds of what is then left for the second, so both slices fit at the 2 s minimum
-    // (120 ms each there when both are used up) and the probes keep the rest. An export's parts go in committed batches, so every
+    // (120 ms each there when both are used up) and the probes keep the rest; yet never less than a quarter, then a third,
+    // of that time, so a larger budget holds a pass over a network. An export's parts go in committed batches, so every
     // slice makes progress however large the export. Then each kind's due probe, bounded alone: a kind whose probe is
     // locked out or fails (reported) is not due this step, and one left unprobed or whose probe is cut short is due
     // with its wait unknown. A job of either kind ends by its state alone and its result goes in committed batches, so
     // cleanup never makes a kind due: an expiry pass its slice did not finish continues only in what both turns leave.
-    const readyBy = end - TURN_MS - TAKE_MS;
+    const readyBy = end - TURN_MS - TAKE_MS, latency = { ms: 0 };
     const unfinished = new Set<'analysis' | 'exports'>();
     const finishing = (pass: Promise<boolean>) => pass.catch((error: unknown) => { if (ended(error)) return false; throw error; });
     const kinds = [
       { kind: 'analysis' as const, share: 3, expire: (until: number, lockBound = false) => this.expire(until, result, lockBound),
-        waiting: (until: number) => this.waiting(until) },
+        waiting: (until: number) => this.waiting(until, latency) },
       { kind: 'exports' as const, share: 2, expire: (until: number, lockBound = false) => this.#exports.expire(until, result.exports, lockBound),
-        waiting: (until: number) => this.#exports.waiting(until) }];
+        waiting: (until: number) => this.#exports.waiting(until, latency) }];
     // The kind whose turn it is goes first, in preparation too, so neither's preparation always takes the other's slack.
     if (this.#alternate) kinds.reverse();
     for (const [i, { kind, expire }] of kinds.entries()) {
-      const slice = Math.min(Math.floor(budgetMs / 10), Math.floor((readyBy - Date.now()) * (i === 0 ? 2 / 5 : 2 / 3)));
+      const ready = readyBy - Date.now();
+      const slice = Math.max(Math.min(Math.floor(budgetMs / 10), Math.floor(ready * (i === 0 ? 2 / 5 : 2 / 3))),
+        Math.floor(ready / (4 - i)));
       await settle(kind, async () => { if (!await finishing(expire(Date.now() + Math.max(0, slice)))) unfinished.add(kind); });
     }
     const due: { kind: 'analysis' | 'exports'; share: number; since: number }[] = [];
-    for (const { kind, share, waiting } of kinds) {
-      const since = await waiting(Math.min(readyBy, Date.now() + PROBE_MS)).catch((error: unknown) => {
+    for (const [i, { kind, share, waiting }] of kinds.entries()) {
+      const bound = Math.max(PROBE_MS, Math.floor((readyBy - Date.now()) / (2 - i)));
+      const since = await waiting(Math.min(readyBy, Date.now() + bound)).catch((error: unknown) => {
         if (ended(error)) return Infinity;
         if (!lockedOut(error) && !failures.has(kind)) failures.set(kind, error);
         return null;
       });
       if (since !== null) due.push({ kind, share, since });
     }
+    // A turn needs a claim and then a page or part (`least`), at the round trip the probes measured, and claims only with
+    // the time left for both; over a loopback connection, as good as the fixed bounds alone.
     // Two kinds due share the step when it has room for a turn of each: the one waiting longer first, stopping at its share
     // and never later than leaves the other its turn. Otherwise they alternate, step by step, whatever their waits: the
     // kind the cell's turn record names goes first and the record names the other (this worker's own turn if unreadable).
-    const left = end - Date.now(), shared = due.length === 2 && left >= 2 * TURN_MS;
+    const trips = (n: number) => Math.ceil(n * latency.ms), claimMs = trips(CLAIM_TRIPS);
+    const least = { analysis: Math.max(MIN_PAGE_MS, trips(PAGE_TRIPS)), exports: Math.max(MIN_PAGE_MS, trips(PART_TRIPS)) };
+    const turnMs = (kind: 'analysis' | 'exports') => TURN_MS - MIN_PAGE_MS + claimMs + least[kind];
+    const left = end - Date.now(), shared = due.length === 2 && left >= turnMs('analysis') + turnMs('exports');
     if (shared) due.sort((a, b) => a.since - b.since || a.share - b.share);
     else if (due.length === 2) {
       // A turn record cut short or locked out falls back to this worker's own turn; any other failure (a missing record, a
       // refused or failed statement) does too, and is reported once both kinds have run.
-      const exportsFirst = await this.#taking(Math.min(end - TURN_MS, Date.now() + TAKE_MS)).catch((error: unknown) => {
+      const exportsFirst = await this.#taking(end - TURN_MS).catch((error: unknown) => {
         if (!ended(error) && !lockedOut(error) && !failures.has('turn')) failures.set('turn', error);
         return this.#alternate === 1;
       });
@@ -715,13 +748,14 @@ export class PostgresAnalysisWorker {
       this.#alternate = exportsFirst ? 0 : 1;
     }
     const turn = (kind: 'analysis' | 'exports', until: number) => settle(kind, () =>
-      kind === 'analysis' ? this.analyse(until, result) : this.#exports.turn(until, result.exports));
+      kind === 'analysis' ? this.analyse(until, result, least.analysis, claimMs)
+        : this.#exports.turn(until, result.exports, least.exports, claimMs));
     const [first, second] = due;
     if (first) await turn(first.kind, shared
-      ? Math.min(end - TURN_MS, Date.now() + Math.max(TURN_MS, Math.floor(left * first.share / 5))) : end);
+      ? Math.min(end - turnMs(second.kind), Date.now() + Math.max(turnMs(first.kind), Math.floor(left * first.share / 5))) : end);
     if (second) await turn(second.kind, end);
     // What the second kind left unused (nothing it could run, or a failure) goes back to the first.
-    if (shared && end - RELEASE_MS - Date.now() >= MIN_PAGE_MS) await turn(first.kind, end);
+    if (shared && end - RELEASE_MS - Date.now() >= claimMs + least[first.kind]) await turn(first.kind, end);
     // Only now, in what both turns left, do the expiry passes their slices did not finish continue, in the step's order;
     // each transaction waits at most the lock bound, so a locked table ends the pass.
     for (const { kind, expire } of kinds)
@@ -737,7 +771,7 @@ export class PostgresAnalysisWorker {
   /** Whether exports go first at this step, as the cell's turn record says, which then names the other kind. */
   async #taking(until: number): Promise<boolean> {
     const row = (await inTransaction(this.pool, async db => (await probing(db)).query(`UPDATE snapshot_step_turn
-      SET exports_next=NOT exports_next RETURNING NOT exports_next AS exports_first`), { deadline: until })).rows[0];
+      SET exports_next=NOT exports_next RETURNING NOT exports_next AS exports_first`), within(until))).rows[0];
     if (!row) throw new Error('The snapshot step turn record is missing');
     return row.exports_first === true;
   }
@@ -747,30 +781,33 @@ export class PostgresAnalysisWorker {
    * row, space and collection no other transaction holds locked, a queued one since its submission and a lapsed one
    * since its lease ended. Null when none is due.
    */
-  private async waiting(until: number): Promise<number | null> {
-    const since = (await inTransaction(this.pool, async db => (await probing(db)).query(`SELECT (extract(epoch FROM
+  private async waiting(until: number, latency?: { ms: number }): Promise<number | null> {
+    const since = (await inTransaction(this.pool, async db => (await probing(db, latency)).query(`SELECT (extract(epoch FROM
         (SELECT x.waited FROM (SELECT CASE WHEN j.state='queued' THEN j.created_at ELSE j.leased_until END AS waited
           FROM analysis_jobs j JOIN spaces s ON s.space_id=j.space_id
             JOIN collections c ON c.space_id=j.space_id AND c.collection_id=j.collection_id
           WHERE (j.state='queued' OR (j.state='running' AND j.leased_until<=clock_timestamp())) AND j.expires_at>clock_timestamp()
           ORDER BY j.leased_until NULLS FIRST,j.created_at,j.job_id LIMIT 1 FOR SHARE OF j,s,c SKIP LOCKED) x))*1000)::float8 AS since`),
-    { deadline: until })).rows[0].since;
+    within(until))).rows[0].since;
     return since === null ? null : Number(since);
   }
 
-  /** Claim and run analysis jobs until `until` (the step ended expired ones in its own slice). */
-  private async analyse(until: number, result: AnalysisStep): Promise<void> {
+  /**
+   * Claim and run analysis jobs until `until` (the step ended expired ones in its own slice), each claim only while the
+   * time left holds the claim (`claimMs`) and a page of at least `least`.
+   */
+  private async analyse(until: number, result: AnalysisStep, least = MIN_PAGE_MS, claimMs = 0): Promise<void> {
     // An invalid origin connection limit fails the analysis half here, and the step reports it once exports have run.
     analyticalSlots(this.options.originConnectionLimit);
     const passed: { s: string; c: string; j: string }[] = [];
-    while (until - RELEASE_MS - Date.now() >= MIN_PAGE_MS) {
+    while (until - RELEASE_MS - Date.now() >= claimMs + least) {
       let job: Row | null | 'busy' | 'failed';
       try { job = await this.claim(until - RELEASE_MS, passed, until); } catch (error) { if (cutShort(error)) break; throw error; }
       if (job === null) break;
       if (job === 'failed') result.failed++;
       if (job === 'busy' || job === 'failed') continue;
       result.claimed++;
-      await this.run(job, until, result);
+      await this.run(job, until, result, least);
     }
   }
 
@@ -796,7 +833,7 @@ export class PostgresAnalysisWorker {
           return 'expired' as const;
         }
         return removeNext(db, 'analysis', until, passed);
-      }, { deadline: until });
+      }, within(until));
       if (done === 'expired') result.expired++;
       // Each expired job holding pages has had its batch this round: another round, or nothing is left.
       else if (done === null) { if (!passed.length) return true; passed.length = 0; }
@@ -817,7 +854,7 @@ export class PostgresAnalysisWorker {
       WHERE (j.state='queued' OR (j.state='running' AND j.leased_until<=clock_timestamp())) AND j.expires_at>clock_timestamp()
         AND NOT $1::jsonb @> jsonb_build_array(jsonb_build_object('s',j.space_id,'c',j.collection_id,'j',j.job_id))
       ORDER BY j.leased_until NULLS FIRST,j.created_at,j.job_id LIMIT 1 FOR SHARE OF j,s,c SKIP LOCKED`, [JSON.stringify(passed)]),
-    { deadline: until }).catch((error: unknown) => { if (lockedOut(error)) return { rows: [] }; throw error; })).rows[0];
+    within(until)).catch((error: unknown) => { if (lockedOut(error)) return { rows: [] }; throw error; })).rows[0];
     if (!next) return null;
     passed.push({ s: next.space_id, c: next.collection_id, j: next.job_id });
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -841,7 +878,7 @@ export class PostgresAnalysisWorker {
         await this.take(db, locked, cell);
         return Object.assign((await db.query(`UPDATE analysis_jobs SET state='running',lease_id=$4,leased_until=$5,attempts=attempts+1
           WHERE space_id=$1 AND collection_id=$2 AND job_id=$3 RETURNING *`, [...pk(locked), lease, locked.until])).rows[0], { turn_end: bound });
-      }, { deadline: until }).catch((error: unknown) => {
+      }, within(until)).catch((error: unknown) => {
         if (error instanceof SlotOutcome) return error.outcome;
         // Taking a slot that another transaction holds meanwhile, or in a space changing meanwhile, is refused: retry later.
         const code = (error as { code?: unknown }).code;
@@ -860,7 +897,7 @@ export class PostgresAnalysisWorker {
         await db.query(`INSERT INTO analysis_space_slots(space_id,slot) SELECT $1,s FROM generate_series(1,$2::int) s
           WHERE NOT EXISTS (SELECT 1 FROM analysis_space_slots x WHERE x.space_id=$1 AND x.slot=s) ON CONFLICT DO NOTHING`,
         [next.space_id, this.#slots.space]);
-      }, { deadline: until }).catch((error: unknown) => { if ((error as { code?: unknown }).code !== '23514') throw error; });
+      }, within(until)).catch((error: unknown) => { if ((error as { code?: unknown }).code !== '23514') throw error; });
     }
     return 'busy';
   }
@@ -891,14 +928,17 @@ export class PostgresAnalysisWorker {
   }
 
   /** Run the claimed job page by page until it ends, its lease is lost or the budget ends; then give the lease back. */
-  private async run(claimed: Row, until: number, result: AnalysisStep): Promise<void> {
+  private async run(claimed: Row, until: number, result: AnalysisStep, least = MIN_PAGE_MS): Promise<void> {
     // Whether writing failed the step: a deadline that ended it did not.
     let failed = false;
     try {
-      while (until - RELEASE_MS - Date.now() >= MIN_PAGE_MS) {
+      // A page begins only while the time left holds the slowest one yet, and at least `least`, so none is routinely cut short.
+      for (let slowest = least; until - RELEASE_MS - Date.now() >= slowest;) {
+        const started = Date.now();
         let outcome: 'page' | 'completed' | 'failed' | 'expired' | 'lost';
-        try { outcome = await inTransaction(this.pool, db => this.page(db, claimed), { deadline: until - RELEASE_MS }); }
+        try { outcome = await inTransaction(this.pool, db => this.page(db, claimed), within(until - RELEASE_MS)); }
         catch (error) { if (cutShort(error)) break; throw error; }
+        slowest = Math.max(slowest, Date.now() - started);
         if (outcome === 'page') { result.pages++; continue; }
         if (outcome === 'completed') result.completed++;
         if (outcome === 'failed') result.failed++;
@@ -917,7 +957,7 @@ export class PostgresAnalysisWorker {
           AND holder_job_id=$3`, pk(claimed));
         await db.query(`UPDATE analysis_space_slots SET held_until=clock_timestamp() WHERE space_id=$1 AND holder_collection_id=$2
           AND holder_job_id=$3`, pk(claimed));
-      }, { deadline: until }).catch((error: unknown) => {
+      }, within(until)).catch((error: unknown) => {
         if (ended(error)) result.unreleased++;
         else if (!failed) throw error;
       });
