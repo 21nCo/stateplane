@@ -1,0 +1,36 @@
+contracts/portability-manifest.schema.json
+  s_56360bc623d26d::t_bd69b58418ff50 72-73,97,126,138,147,164-165
+packages/contracts/src/portability.ts
+  s_56360bc623d26d::t_98e41a45c72c18 77-78
+packages/postgres/src/analysis-jobs.ts
+  s_56360bc623d26d::t_b8c88d2b8a65b6 730-732
+packages/postgres/src/portability-exports.ts
+  s_56360bc623d26d::t_a6e32d7c0e3b78 329-331,415-416,456-458
+test/integration/portability-export.test.js
+  s_56360bc623d26d::t_0c3a8daf6d412c 1449-1451,1462-1463,1586,1588,1664-1672,1682,1701-1713,1717-1720
+test/portability-manifest-schema.test.js
+  s_56360bc623d26d::t_8cbbedb557e8a9 66-76,126-137
+test/portability-manifest.test.js
+  s_56360bc623d26d::t_824e05cffd7fec 184-188,194,215-217
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "99195816f1b9c17b6125c9e7127e902cb071f79b",
+  "prompts": {},
+  "humans": {
+    "h_bdc5b81c173ee9": {
+      "author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  },
+  "sessions": {
+    "s_56360bc623d26d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f1f7de5c-8db4-49d8-a21d-1b4f53ea13eb",
+        "model": "unknown"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
