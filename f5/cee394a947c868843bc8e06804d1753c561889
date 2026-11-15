@@ -1,0 +1,26 @@
+packages/postgres/src/portability-exports.ts
+  s_56360bc623d26d::t_59eac21e458406 325-331,336-337,422,464,572-573
+test/integration/portability-export.test.js
+  s_56360bc623d26d::t_98a840d771570d 1708-1710,1712,1715-1723,1725-1727
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f5cee394a947c868843bc8e06804d1753c561889",
+  "prompts": {},
+  "humans": {
+    "h_bdc5b81c173ee9": {
+      "author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  },
+  "sessions": {
+    "s_56360bc623d26d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f1f7de5c-8db4-49d8-a21d-1b4f53ea13eb",
+        "model": "unknown"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
