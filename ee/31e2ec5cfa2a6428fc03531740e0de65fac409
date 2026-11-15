@@ -1,0 +1,26 @@
+packages/postgres/src/analysis-jobs.ts
+  s_766afd8643df57::t_14c4859ca0144e 84,598,608,645-646,717,781
+packages/postgres/src/portability-exports.ts
+  s_766afd8643df57::t_8df45c201e1717 684
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ee31e2ec5cfa2a6428fc03531740e0de65fac409",
+  "prompts": {},
+  "humans": {
+    "h_bdc5b81c173ee9": {
+      "author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  },
+  "sessions": {
+    "s_766afd8643df57": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e0cb5c98-16dc-4dd1-bdd9-e2f2d1a8c25d",
+        "model": "unknown"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
