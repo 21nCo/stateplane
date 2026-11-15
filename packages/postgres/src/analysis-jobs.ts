@@ -81,12 +81,7 @@ const MIN_PAGE_MS = 1_000;
 /** A step's least budget: the jobs tick's own step minimum, enough for its expiry pass, a claim and a page. */
 const MIN_STEP_MS = 2_000;
 const RELEASE_MS = 500;
-/**
- * A step transaction's limit: it ends at `until`, then by an abort that cancels any statement in flight from another
- * session, while each statement keeps the cell's statement bound (`STATEMENT_MS`). A deadline alone lowers that bound
- * again before nearly every statement once it is less than `STATEMENT_MS` away, a round trip each; over a network that
- * doubles a short transaction's time and cuts it short.
- */
+/** A step transaction ends at `until` by abort, its statements keeping the cell's bound: none lowers it, a round trip each. */
 export function within(until: number): Limit {
   const left = until - Date.now();
   return left <= 0 ? { deadline: until } : { deadline: until + STATEMENT_MS, signal: AbortSignal.timeout(left) };
@@ -600,10 +595,7 @@ export interface AnalysisWorkerOptions {
  * is not due at all: probes and claims pass it over (`SKIP LOCKED`), so it never keeps first place.
  */
 const PROBE_LOCK_MS = 100;
-/**
- * A due probe's least bound, connection checkout, lock waits and execution together: an eighth of the smallest budget.
- * The first kind's probe may take half the preparation time left, the second's all of it.
- */
+/** A due probe's least bound, checkout, lock waits and execution together: the first may take half the preparation left. */
 const PROBE_MS = 250;
 /** Time a step keeps, past its preparation, for the first turn to begin its page or part. */
 const PREPARE_SLACK_MS = 100;
@@ -613,11 +605,7 @@ const TURN_MS = MIN_PAGE_MS + RELEASE_MS + PREPARE_SLACK_MS;
 const TICK_MS = 60_000;
 /** The time kept back from preparation for reading and passing on the cell's turn record, which may take all but a turn. */
 const TAKE_MS = 100;
-/**
- * Round trips to the database, with some to spare, that a claim takes (its due read and the claim: 16 for analysis, 13
- * for an export), a page (13) and a part (it reads each section with rows: about 20). With the round trip the probes
- * measured, what a turn needs beyond the time the database itself spends.
- */
+/** Round trips, with some to spare, of a claim (16 for analysis, 13 for an export), a page (13) and a part (about 20). */
 const CLAIM_TRIPS = 16, PAGE_TRIPS = 16, PART_TRIPS = 24;
 /** Bound the transaction's lock waits; with `latency`, its round trip, the slowest seen there, is measured too. */
 export async function probing<T extends Session>(db: T, latency?: { ms: number }): Promise<T> {
@@ -654,9 +642,8 @@ export const lockedOut = (error: unknown) => (error as { code?: unknown } | null
  * row, space or collection is locked is not due). All of that ends early
  * enough to leave one turn; a kind whose probe is locked out or fails is not
  * due, and one left unprobed or cut short is due with its wait unknown. A
- * kind due alone takes the whole budget. A turn is a claim and a page or part,
- * at the round trip the probes measured, so over a network every bound holds
- * its transactions whole. Two due kinds share a step that has
+ * kind due alone takes the whole budget. A turn is a claim and a page or part
+ * at the round trip the probes measured. Two due kinds share a step that has
  * room for a turn of each: the one waiting longer first, stopping at its
  * share (analysis three fifths, exports two fifths) yet leaving the other its
  * turn, and getting back what the other leaves unused. With room for one turn
@@ -727,8 +714,7 @@ export class PostgresAnalysisWorker {
       });
       if (since !== null) due.push({ kind, share, since });
     }
-    // A turn needs a claim and then a page or part (`least`), at the round trip the probes measured, and claims only with
-    // the time left for both; over a loopback connection, as good as the fixed bounds alone.
+    // A turn claims only with time left for the claim and a page or part (`least`) at the round trip the probes measured.
     // Two kinds due share the step when it has room for a turn of each: the one waiting longer first, stopping at its share
     // and never later than leaves the other its turn. Otherwise they alternate, step by step, whatever their waits: the
     // kind the cell's turn record names goes first and the record names the other (this worker's own turn if unreadable).
@@ -792,10 +778,7 @@ export class PostgresAnalysisWorker {
     return since === null ? null : Number(since);
   }
 
-  /**
-   * Claim and run analysis jobs until `until` (the step ended expired ones in its own slice), each claim only while the
-   * time left holds the claim (`claimMs`) and a page of at least `least`.
-   */
+  /** Claim and run analysis jobs until `until` (the step ended expired ones in its own slice). */
   private async analyse(until: number, result: AnalysisStep, least = MIN_PAGE_MS, claimMs = 0): Promise<void> {
     // An invalid origin connection limit fails the analysis half here, and the step reports it once exports have run.
     analyticalSlots(this.options.originConnectionLimit);

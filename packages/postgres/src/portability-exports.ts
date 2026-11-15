@@ -681,10 +681,7 @@ export class PortabilityExportWorker {
     return this.turn(until, result);
   }
 
-  /**
-   * Claim due exports and write their parts until `until`, ending none (the snapshot step ends them in a slice of its
-   * own), each claim only while the time left holds the claim (`claimMs`) and a part of at least `least`.
-   */
+  /** Claim due exports and write their parts until `until`, ending none (the snapshot step ends them in a slice of its own). */
   async turn(until: number, result: PortabilityStep, least = MIN_PART_MS, claimMs = 0): Promise<PortabilityStep> {
     const passed: string[] = [];
     while (until - RELEASE_MS - Date.now() >= claimMs + least) {
