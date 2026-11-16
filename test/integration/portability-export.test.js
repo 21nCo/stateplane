@@ -1741,13 +1741,13 @@ test('at the jobs Worker\'s 5 s budget over a 55 ms round trip, analysis due alo
   assert.equal(await worker().expire(Date.now() + 30_000, { expired: 0, claimed: 0, pages: 0, completed: 0, failed: 0 }), true);
   // Every statement waits 55 ms before it is sent, as over a network with that round trip. Sessions are counted: a
   // transaction its deadline cut short discards its session and cancels from another, so it shows as a new one.
-  const latent = (stalled = /^$/) => {
+  const latent = (stalled = /^$/, rtt = 55) => {
     const own = newPool(1), counted = { sessions: 0 };
     own.on('connect', client => {
       counted.sessions++;
       const query = client.query.bind(client);
       client.query = async (sql, ...rest) => {
-        const ms = stalled.test(typeof sql === 'string' ? sql.trim() : '') ? 3_000 : 55;
+        const ms = stalled.test(typeof sql === 'string' ? sql.trim() : '') ? 3_000 : rtt;
         await new Promise(resolve => setTimeout(resolve, ms));
         return query(sql, ...rest);
       };
@@ -1819,6 +1819,30 @@ test('at the jobs Worker\'s 5 s budget over a 55 ms round trip, analysis due alo
   const four = latent(/^SELECT \(extract\(epoch[\s\S]*FROM portability_jobs j JOIN spaces/), pages = [];
   for (let i = 0; i < 4; i++) pages.push((await four.jobs.step({ budgetMs: 5_000 })).pages);
   assert.ok(pages.some(n => n > 0), `analysis wrote within four steps while the export probe stalled: ${pages}`);
+  await settleAll();
+  // Over a 100 ms round trip, with removals in both kinds outlasting every slice, preparation has room for no slice past
+  // the first nor for a probe, yet never takes the turn: analysis alone writes within three steps, none past its budget.
+  const backlog = await bulky(actor, 6);
+  const backlogJob = await services.analysis.submit(actor, backlog, 'alpha', 'export');
+  const backlogExport = (await portability.submitExport(actor, backlog)).jobId;
+  await settleAll();
+  await pastExpiry([backlogExport]);
+  await bypassing(`UPDATE analysis_jobs SET created_at=created_at-interval '2 days',started_at=started_at-interval '2 days',
+    finished_at=finished_at-interval '2 days',expires_at=clock_timestamp()-interval '1 second' WHERE job_id=$1`, [backlogJob.jobId]);
+  await slowRemoval(backlog, 300);
+  const slower = await space(actor);
+  for (let i = 0; i < 4; i++) await mutate(actor, slower, 'alpha', { operation: 'create', data: { label: `slower ${i}` } });
+  await services.analysis.submit(actor, slower, 'alpha', 'export');
+  const five = latent(/^$/, 100), over = [], took = [];
+  for (let i = 0; i < 3; i++) {
+    const started = Date.now();
+    over.push((await five.jobs.step({ budgetMs: 5_000 })).pages);
+    took.push(Date.now() - started);
+  }
+  assert.ok(over.some(n => n > 0), `analysis wrote within three steps over 100 ms: ${over}`);
+  assert.ok(Math.max(...took) < 5_500, `each step within its budget: ${took}`);
+  assert.ok(await held(backlog) > 0, 'the removal outlasted the steps');
+  await slowRemoval(backlog, 0);
   await settleAll();
 });
 

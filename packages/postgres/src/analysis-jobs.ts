@@ -696,8 +696,8 @@ export class PostgresAnalysisWorker {
     // expiry, every step, in a slice of its own: a tenth of the budget, and at most two fifths of the preparation time
     // left for the first kind and two thirds of what is then left for the second, so both slices fit at the 2 s minimum
     // (120 ms each there when both are used up) and the probes keep the rest; yet never less than an expiry transaction
-    // and a session replaced take at the round trip measured. An export's parts go in committed batches, so every
-    // slice makes progress however large the export. Then each kind's due probe, bounded alone: a kind whose probe is
+    // and a session replaced take at the round trip measured, and a slice that would reach past `readyBy()` so is
+    // skipped. An export's parts go in committed batches, so every slice makes progress however large the export. Then each kind's due probe, bounded alone: a kind whose probe is
     // locked out or fails (reported) is not due this step, and one left unprobed or whose probe is cut short is due
     // with its wait unknown. A job of either kind ends by its state alone and its result goes in committed batches, so
     // cleanup never makes a kind due: an expiry pass its slice did not finish continues only in what both turns leave.
@@ -717,8 +717,8 @@ export class PostgresAnalysisWorker {
     // The kind whose turn it is goes first, in preparation too, so neither's preparation always takes the other's slack.
     if (this.#alternate) kinds.reverse();
     for (const [i, { kind, expire }] of kinds.entries()) {
-      const ready = readyBy() - Date.now();
-      const slice = Math.max(Math.min(Math.floor(budgetMs / 10), Math.floor(ready * (i === 0 ? 2 / 5 : 2 / 3))), trips(SLICE_TRIPS));
+      const ready = readyBy() - Date.now(), whole = trips(SLICE_TRIPS);
+      const slice = whole > ready ? 0 : Math.max(Math.min(Math.floor(budgetMs / 10), Math.floor(ready * (i === 0 ? 2 / 5 : 2 / 3))), whole);
       await settle(kind, async () => { if (!await finishing(expire(Date.now() + Math.max(0, slice)))) unfinished.add(kind); });
     }
     const due: { kind: 'analysis' | 'exports'; share: number; since: number }[] = [];
