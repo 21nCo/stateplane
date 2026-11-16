@@ -1,0 +1,26 @@
+packages/postgres/src/analysis-jobs.ts
+  s_e3485af7912d04::t_a7c8157219daf4 625,628-633,702-703,781-782
+packages/postgres/src/faults.ts
+  s_e3485af7912d04::t_79178b001cb2e8 105-106,192-193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f108531e70bb6eebe798b5b7efa2b6880e872745",
+  "prompts": {},
+  "humans": {
+    "h_bdc5b81c173ee9": {
+      "author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  },
+  "sessions": {
+    "s_e3485af7912d04": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b20d664c-45e3-40e2-9ed2-1b6ccb3253cf",
+        "model": "unknown"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
