@@ -739,12 +739,16 @@ export class PostgresAnalysisWorker {
     const left = end - Date.now(), shared = due.length === 2 && left >= turnMs('analysis') + turnMs('exports');
     if (shared) due.sort((a, b) => a.since - b.since || a.share - b.share);
     else if (due.length === 2) {
-      // A turn record cut short or locked out falls back to this worker's own turn; any other failure (a missing record, a
-      // refused or failed statement) does too, and is reported once both kinds have run.
-      const exportsFirst = await this.#taking(end - Math.max(turnMs('analysis'), turnMs('exports'))).catch((error: unknown) => {
-        if (!ended(error) && !lockedOut(error) && !failures.has('turn')) failures.set('turn', error);
-        return this.#alternate === 1;
-      });
+      // The turn record leaves the larger turn. Without its round trips' time before then, it is not sent, as one cut short
+      // leaves its outcome unknown: this worker's own turn goes first, as when it is cut short or locked out; any other
+      // failure (a missing record, a refused or failed statement) does too, and is reported once both kinds have run.
+      const by = end - Math.max(turnMs('analysis'), turnMs('exports'));
+      const own = this.#alternate === 1;
+      const exportsFirst = Date.now() + trips(TAKE_TRIPS) >= by ? own : await this.#taking(by)
+        .catch((error: unknown) => {
+          if (!ended(error) && !lockedOut(error) && !failures.has('turn')) failures.set('turn', error);
+          return own;
+        });
       if ((due[0].kind === 'exports') !== exportsFirst) due.reverse();
       this.#alternate = exportsFirst ? 0 : 1;
     }

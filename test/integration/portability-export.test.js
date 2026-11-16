@@ -1809,15 +1809,16 @@ test('at the jobs Worker\'s 5 s budget over a 55 ms round trip, analysis due alo
   await slowRemoval(ended, 0);
   await settleAll();
   await sweep();
-  // And with the export probe stalled past its bound at every step, analysis still writes within three steps (its first
-  // claim in a new space also provisions the space's slots).
+  // And with the export probe stalled past its bound at every step, the kinds still alternate step by step (a turn record
+  // without time to finish is not sent) and analysis writes within four steps, in its second turn (its first claim in a
+  // new space also provisions the space's slots).
   const probed = await space(actor);
   for (let i = 0; i < 4; i++) await mutate(actor, probed, 'alpha', { operation: 'create', data: { label: `probed ${i}` } });
   await services.analysis.submit(actor, probed, 'alpha', 'export');
   await portability.submitExport(actor, probed);
   const four = latent(/^SELECT \(extract\(epoch[\s\S]*FROM portability_jobs j JOIN spaces/), pages = [];
-  for (let i = 0; i < 3; i++) pages.push((await four.jobs.step({ budgetMs: 5_000 })).pages);
-  assert.ok(pages.some(n => n > 0), `analysis wrote within three steps while the export probe stalled: ${pages}`);
+  for (let i = 0; i < 4; i++) pages.push((await four.jobs.step({ budgetMs: 5_000 })).pages);
+  assert.ok(pages.some(n => n > 0), `analysis wrote within four steps while the export probe stalled: ${pages}`);
   await settleAll();
 });
 
