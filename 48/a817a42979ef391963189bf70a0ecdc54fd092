@@ -1,0 +1,19 @@
+pnpm-workspace.yaml
+  s_d3b3672c483a2b::t_05c8dbdd22d51e 54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "48a817a42979ef391963189bf70a0ecdc54fd092",
+  "prompts": {},
+  "sessions": {
+    "s_d3b3672c483a2b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22280-818f-7ad3-8bd7-dfe7c7b876b8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
