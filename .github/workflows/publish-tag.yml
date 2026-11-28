@@ -1,0 +1,232 @@
+name: Publish tagged package
+
+on:
+  push:
+    tags:
+      - 'stateplane-cli-v*.*.*'
+      - 'stateplane-v*.*.*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Existing release tag in the form <package-slug>-v<version>'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+    outputs:
+      npm_tag: ${{ steps.resolve.outputs.npm_tag }}
+      pkg_name: ${{ steps.resolve.outputs.pkg_name }}
+
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+
+      - name: Require the run to belong to the release tag commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_commit="$(git rev-parse --verify "${GITHUB_SHA}^{commit}")"
+          if [[ "${GITHUB_REF}" != "refs/tags/${RELEASE_TAG}" || "${run_commit}" != "$(git rev-parse HEAD)" ]]; then
+            echo "This run's ref/commit (${GITHUB_REF} at ${run_commit}) is not the checked-out release tag ${RELEASE_TAG}. Dispatch on the tag (gh workflow run publish-tag.yml --ref ${RELEASE_TAG} -f release_tag=${RELEASE_TAG}) or push the tag again, so npm provenance records the commit that is published." >&2
+            exit 1
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22.13.0
+          package-manager-cache: false # pnpm is installed in the next step
+          registry-url: https://registry.npmjs.org
+
+      - name: Install pinned package manager
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+
+      - name: Resolve publish target
+        id: resolve
+        run: node ./scripts/resolve-release-tag.mjs "${RELEASE_TAG}"
+
+      - name: Verify checked out tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")"
+
+      - name: Require @stateplane/cli on npm at the same version
+        if: steps.resolve.outputs.pkg_name == 'stateplane'
+        shell: bash
+        env:
+          PACKAGE_VERSION: ${{ steps.resolve.outputs.pkg_version }}
+        # stateplane pins @stateplane/cli to its own version, so the CLI is released first, at that version.
+        run: |
+          set -euo pipefail
+          cli_version="$(node -p 'require("./packages/cli/package.json").version')"
+          if [[ "${cli_version}" != "${PACKAGE_VERSION}" ]]; then
+            echo "@stateplane/cli is ${cli_version} at this tag; stateplane ${PACKAGE_VERSION} needs the same version." >&2
+            exit 1
+          fi
+          published="$(npm view "@stateplane/cli@${PACKAGE_VERSION}" version 2>/dev/null || true)"
+          if [[ "${published}" != "${PACKAGE_VERSION}" ]]; then
+            echo "@stateplane/cli@${PACKAGE_VERSION} is not on npm yet. Release it first (tag stateplane-cli-v${PACKAGE_VERSION}), then this tag." >&2
+            exit 1
+          fi
+
+      - name: Install locked dependencies without lifecycle scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Build audited native dependencies
+        run: pnpm rebuild esbuild
+
+      - name: Check release targets and package boundaries
+        run: node --test test/release-targets.test.js && node scripts/check-boundaries.mjs
+
+      - name: Build package
+        env:
+          PACKAGE_PATH: ${{ steps.resolve.outputs.pkg_path }}
+        # The braces make pnpm read the selector as a directory, so the trailing ... also selects the workspace
+        # packages it depends on (and builds them first); "./dir..." would select the package alone.
+        run: pnpm --filter "{./${PACKAGE_PATH}}..." build
+
+      - name: Pack package
+        id: pack
+        working-directory: ${{ steps.resolve.outputs.pkg_path }}
+        shell: bash
+        env:
+          PACKAGE_NAME: ${{ steps.resolve.outputs.pkg_name }}
+          PACKAGE_VERSION: ${{ steps.resolve.outputs.pkg_version }}
+        # pnpm writes the versions of workspace references into the packed manifest (stateplane pins
+        # @stateplane/cli; the CLI's private contracts are a devDependency, bundled at build time).
+        run: |
+          set -euo pipefail
+          pack_dir="${RUNNER_TEMP}/stateplane-pack"
+          mkdir -p "${pack_dir}"
+          pnpm pack --pack-destination "${pack_dir}" --json
+          mapfile -t tarballs < <(find "${pack_dir}" -maxdepth 1 -type f -name '*.tgz' -print)
+          if [[ ${#tarballs[@]} -ne 1 ]]; then
+            echo "Expected exactly one package tarball, found ${#tarballs[@]}" >&2
+            exit 1
+          fi
+          packed="$(tar -xOzf "${tarballs[0]}" package/package.json | node -p 'const m = JSON.parse(require("fs").readFileSync(0, "utf8")); m.name + "@" + m.version')"
+          if [[ "${packed}" != "${PACKAGE_NAME}@${PACKAGE_VERSION}" ]]; then
+            echo "Packed ${packed}, expected ${PACKAGE_NAME}@${PACKAGE_VERSION}" >&2
+            exit 1
+          fi
+          echo "tarball=${tarballs[0]}" >> "${GITHUB_OUTPUT}"
+
+      - name: Verify clean external install
+        shell: bash
+        env:
+          PACKAGE_NAME: ${{ steps.resolve.outputs.pkg_name }}
+        run: |
+          set -euo pipefail
+          fixture_dir="$(mktemp -d)"
+          cd "${fixture_dir}"
+          npm init --yes >/dev/null
+          npm install --ignore-scripts --package-lock=false "${{ steps.pack.outputs.tarball }}"
+          if grep -q '"workspace:' "node_modules/${PACKAGE_NAME}/package.json"; then
+            echo "${PACKAGE_NAME}'s packed manifest names a workspace package" >&2
+            exit 1
+          fi
+          if [[ -e node_modules/@stateplane/contracts ]]; then
+            echo "Installing ${PACKAGE_NAME} must not install the private @stateplane/contracts" >&2
+            exit 1
+          fi
+          # Both packages are the stateplane command: it prints its usage as JSON.
+          node_modules/.bin/stateplane help | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{if(!JSON.parse(s).usage?.startsWith("stateplane "))process.exit(1)})'
+          if [[ "${PACKAGE_NAME}" == "@stateplane/cli" ]]; then
+            node --input-type=module --eval 'const m = await import("@stateplane/cli"); if (typeof m.runCli !== "function") throw new Error("@stateplane/cli does not export runCli")'
+          fi
+
+      - name: Hand the package to the publish job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: npm-package
+          path: ${{ steps.pack.outputs.tarball }}
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    # One publish per package at a time, whatever the version: npm checks a stable version against `latest` when it
+    # publishes, so two runs for one package publishing at once could still move `latest` back.
+    concurrency:
+      group: npm-publish-${{ needs.build.outputs.pkg_name }}
+      cancel-in-progress: false
+      # Every waiting release keeps its turn (the default keeps only the newest pending one).
+      queue: max
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Setup npm with trusted publishing
+        run: npm install --global npm@11.21.0 --ignore-scripts --registry=https://registry.npmjs.org
+
+      - name: Download the package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/npm-package
+
+      - name: Publish package
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t tarballs < <(find "${RUNNER_TEMP}/npm-package" -maxdepth 1 -type f -name '*.tgz')
+          if [[ ${#tarballs[@]} -ne 1 ]]; then
+            echo "Expected exactly one package tarball, found ${#tarballs[@]}" >&2
+            exit 1
+          fi
+          # A stable version gets npm's default tag, `latest`; a prerelease goes to `next`. npm only refuses to lower
+          # `latest` when it could read the registry's versions, so the run reads `latest` itself first and stops when
+          # that fails or this version is not above it (a retried older release).
+          if [[ "${NPM_TAG}" == "latest" ]]; then
+            read -r name version < <(tar -xOzf "${tarballs[0]}" package/package.json | node -e 'const m = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log(m.name, m.version)')
+            if ! latest="$(npm view "${name}" dist-tags.latest)" || [[ -z "${latest}" ]]; then
+              echo "Could not read the latest version of ${name} from npm; not publishing." >&2
+              exit 1
+            fi
+            # SemVer precedence for a stable version against latest: the higher x.y.z wins, and on equal x.y.z a stable
+            # version is above a prerelease. A registry value that is not a version stops the run.
+            if ! node -e '
+              const parse = (v) => {
+                // The regular expression semver.org gives for a valid SemVer 2.0.0 version.
+                const m = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$/.exec(v);
+                if (!m) { console.error(`not a version: ${v}`); process.exit(2); }
+                return { core: [Number(m[1]), Number(m[2]), Number(m[3])], pre: m[4] !== undefined };
+              };
+              const [a, b] = process.argv.slice(1).map(parse);
+              const i = a.core.findIndex((n, k) => n !== b.core[k]);
+              process.exit((i >= 0 ? a.core[i] > b.core[i] : b.pre && !a.pre) ? 0 : 1);
+            ' "${version}" "${latest}"; then
+              echo "${name}@${version} is not above latest (${latest}); not publishing it as latest." >&2
+              exit 1
+            fi
+            npm publish "${tarballs[0]}" --access public
+          else
+            npm publish "${tarballs[0]}" --access public --tag "${NPM_TAG}"
+          fi
+        env:
+          NPM_TAG: ${{ needs.build.outputs.npm_tag }}

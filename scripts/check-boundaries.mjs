@@ -12,7 +12,9 @@ const roles = new Map([
   ['auth', ['contracts']], ['storage', ['application', 'contracts']], ['retrieval', ['contracts']],
   ['workers', ['application', 'contracts']], ['api', ['application', 'auth', 'contracts']],
   ['mcp', ['application', 'auth', 'contracts']], ['cli', ['contracts']], ['testing', ['contracts']],
-  ['read-model', []]
+  ['read-model', []],
+  // The npm package `stateplane`: a bin that runs the published CLI at its own version.
+  ['stateplane', ['cli']]
 ]);
 
 /** List source files recursively for the workspace boundary scan. */
