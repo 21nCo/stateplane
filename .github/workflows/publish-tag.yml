@@ -85,11 +85,11 @@ jobs:
             exit 1
           fi
 
-      - name: Install locked dependencies without lifecycle scripts
-        run: pnpm install --frozen-lockfile --ignore-scripts
-
-      - name: Build audited native dependencies
-        run: pnpm rebuild esbuild
+      - name: Install locked dependencies
+        # As CI installs them: pnpm runs only the build scripts pnpm-workspace.yaml allows (esbuild, workerd). Installing
+        # with --ignore-scripts and rebuilding esbuild afterwards leaves pnpm's esbuild command running esbuild's native
+        # binary with node, which breaks the CLI's build.
+        run: pnpm install --frozen-lockfile
 
       - name: Check release targets and package boundaries
         run: node --test test/release-targets.test.js && node scripts/check-boundaries.mjs
