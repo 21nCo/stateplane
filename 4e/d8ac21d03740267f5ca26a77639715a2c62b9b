@@ -1,0 +1,29 @@
+README.md
+  s_404997fa14c6c9::t_3a1aea91bb8b20 52-53,56
+docs/http-cli.md
+  s_404997fa14c6c9::t_3383586fb2ed6b 101
+packages/cli/README.md
+  s_404997fa14c6c9::t_65ba9774233bb2 19-22
+packages/cli/package.json
+  s_404997fa14c6c9::t_562cd33f648ea5 3
+packages/stateplane/README.md
+  s_404997fa14c6c9::t_5bacad90b60bac 19-22
+packages/stateplane/package.json
+  s_404997fa14c6c9::t_975268bab43c09 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4ed8ac21d03740267f5ca26a77639715a2c62b9b",
+  "prompts": {},
+  "sessions": {
+    "s_404997fa14c6c9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fb71a446-38ba-4274-9eec-e562ce17f87b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
