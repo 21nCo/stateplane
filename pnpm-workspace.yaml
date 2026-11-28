@@ -22,9 +22,11 @@ minimumReleaseAgeExclude:
   - '@cifn/*'
   - '@clifn/*'
   - '@cmsfn/*'
+  - '@compfn/*'
   - '@contentfn/*'
   - '@datafn/*'
   - '@devfn/*'
+  - '@diffpanel/*'
   - '@docsfn/*'
   - '@drawfn/*'
   - '@extfn/*'
@@ -53,6 +55,7 @@ minimumReleaseAgeExclude:
   - '@superfunctions/*'
   - '@testfn/*'
   - '@uifn/*'
+  - '@userfn/*'
   - '@watchfn/*'
   - authfn
   - billfn
