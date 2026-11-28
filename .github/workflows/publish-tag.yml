@@ -26,6 +26,7 @@ jobs:
       RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
     outputs:
       npm_tag: ${{ steps.resolve.outputs.npm_tag }}
+      pkg_name: ${{ steps.resolve.outputs.pkg_name }}
 
     steps:
       - name: Checkout release tag
@@ -162,6 +163,11 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
+    # One publish per package at a time, whatever the version: npm checks a stable version against `latest` when it
+    # publishes, so two runs for one package publishing at once could still move `latest` back.
+    concurrency:
+      group: npm-publish-${{ needs.build.outputs.pkg_name }}
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
