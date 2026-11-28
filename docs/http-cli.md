@@ -86,6 +86,11 @@ npx stateplane help
 npm install --global stateplane   # or @stateplane/cli
 ```
 
+Both packages install a `stateplane` command, so install one of them globally:
+npm refuses a global install whose command another global package owns. If you
+installed the CLI from a tarball earlier, run `npm uninstall --global
+@stateplane/cli` before installing `stateplane`.
+
 To install a build of this checkout instead, pack it into a tarball:
 
 ```sh

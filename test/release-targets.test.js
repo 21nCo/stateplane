@@ -40,3 +40,18 @@ test('only prerelease identifiers select the npm next tag', () => {
   assert.equal(npmTagForVersion('0.1.0-rc.1'), 'next');
   assert.equal(npmTagForVersion('0.1.0-rc.1+build-5'), 'next');
 });
+
+test('a release tag resolves only to the exact package version, without build metadata', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { version } = await readJson('packages/stateplane/package.json');
+  const resolveTag = tag => spawnSync(process.execPath, ['scripts/resolve-release-tag.mjs', tag],
+    { cwd: new URL('.', root), encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: '' } });
+  const resolved = resolveTag(`stateplane-v${version}`);
+  assert.equal(resolved.status, 0, resolved.stderr);
+  assert.deepEqual(JSON.parse(resolved.stdout).name, 'stateplane');
+  assert.equal(JSON.parse(resolveTag(`stateplane-cli-v${version}`).stdout).path, 'packages/cli');
+  // pnpm pack drops build metadata, so the published version would not be the tag's.
+  assert.notEqual(resolveTag(`stateplane-v${version}+build.5`).status, 0);
+  assert.notEqual(resolveTag('stateplane-v9.9.9').status, 0);
+  assert.notEqual(resolveTag(`unknown-v${version}`).status, 0);
+});

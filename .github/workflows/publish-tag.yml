@@ -104,6 +104,9 @@ jobs:
         id: pack
         working-directory: ${{ steps.resolve.outputs.pkg_path }}
         shell: bash
+        env:
+          PACKAGE_NAME: ${{ steps.resolve.outputs.pkg_name }}
+          PACKAGE_VERSION: ${{ steps.resolve.outputs.pkg_version }}
         # pnpm writes the versions of workspace references into the packed manifest (stateplane pins
         # @stateplane/cli; the CLI's private contracts are a devDependency, bundled at build time).
         run: |
@@ -114,6 +117,11 @@ jobs:
           mapfile -t tarballs < <(find "${pack_dir}" -maxdepth 1 -type f -name '*.tgz' -print)
           if [[ ${#tarballs[@]} -ne 1 ]]; then
             echo "Expected exactly one package tarball, found ${#tarballs[@]}" >&2
+            exit 1
+          fi
+          packed="$(tar -xOzf "${tarballs[0]}" package/package.json | node -p 'const m = JSON.parse(require("fs").readFileSync(0, "utf8")); m.name + "@" + m.version')"
+          if [[ "${packed}" != "${PACKAGE_NAME}@${PACKAGE_VERSION}" ]]; then
+            echo "Packed ${packed}, expected ${PACKAGE_NAME}@${PACKAGE_VERSION}" >&2
             exit 1
           fi
           echo "tarball=${tarballs[0]}" >> "${GITHUB_OUTPUT}"
@@ -183,6 +191,12 @@ jobs:
             echo "Expected exactly one package tarball, found ${#tarballs[@]}" >&2
             exit 1
           fi
-          npm publish "${tarballs[0]}" --access public --tag "${NPM_TAG}"
+          # A stable version gets npm's default tag, so npm refuses to move `latest` back to a lower version (a retried
+          # older release); a prerelease goes to `next`.
+          if [[ "${NPM_TAG}" == "latest" ]]; then
+            npm publish "${tarballs[0]}" --access public
+          else
+            npm publish "${tarballs[0]}" --access public --tag "${NPM_TAG}"
+          fi
         env:
           NPM_TAG: ${{ needs.build.outputs.npm_tag }}
