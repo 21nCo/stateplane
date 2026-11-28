@@ -208,7 +208,18 @@ jobs:
               echo "Could not read the latest version of ${name} from npm; not publishing." >&2
               exit 1
             fi
-            if ! node -e 'const [a, b] = process.argv.slice(1).map((v) => v.split(/[-+]/)[0].split(".").map(Number)); const i = a.findIndex((n, k) => n !== b[k]); process.exit(i >= 0 && a[i] > b[i] ? 0 : 1)' "${version}" "${latest}"; then
+            # SemVer precedence for a stable version against latest: the higher x.y.z wins, and on equal x.y.z a stable
+            # version is above a prerelease. A registry value that is not a version stops the run.
+            if ! node -e '
+              const parse = (v) => {
+                const m = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/.exec(v);
+                if (!m) { console.error(`not a version: ${v}`); process.exit(2); }
+                return { core: [Number(m[1]), Number(m[2]), Number(m[3])], pre: m[4] !== undefined };
+              };
+              const [a, b] = process.argv.slice(1).map(parse);
+              const i = a.core.findIndex((n, k) => n !== b.core[k]);
+              process.exit((i >= 0 ? a.core[i] > b.core[i] : b.pre && !a.pre) ? 0 : 1);
+            ' "${version}" "${latest}"; then
               echo "${name}@${version} is not above latest (${latest}); not publishing it as latest." >&2
               exit 1
             fi
