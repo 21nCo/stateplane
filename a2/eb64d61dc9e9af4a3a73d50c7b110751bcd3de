@@ -1,0 +1,19 @@
+.github/workflows/publish-tag.yml
+  s_404997fa14c6c9::t_553f066b19f4c7 29,166-170
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a2eb64d61dc9e9af4a3a73d50c7b110751bcd3de",
+  "prompts": {},
+  "sessions": {
+    "s_404997fa14c6c9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fb71a446-38ba-4274-9eec-e562ce17f87b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
