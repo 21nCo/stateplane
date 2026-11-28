@@ -212,7 +212,7 @@ jobs:
             # version is above a prerelease. A registry value that is not a version stops the run.
             if ! node -e '
               const parse = (v) => {
-                const m = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/.exec(v);
+                const m = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/.exec(v);
                 if (!m) { console.error(`not a version: ${v}`); process.exit(2); }
                 return { core: [Number(m[1]), Number(m[2]), Number(m[3])], pre: m[4] !== undefined };
               };
