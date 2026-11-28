@@ -16,3 +16,7 @@ stateplane config endpoint --url https://stateplane.example.invalid/
 
 The package root also exports `runCli` and `StateplaneHttpClient` for scripts. It has no runtime dependencies.
 Requires Node.js 22.13 or newer. Docs: [HTTP and CLI v1](https://github.com/21nCo/stateplane/blob/main/docs/http-cli.md).
+
+## Versions
+
+0.1.1 is the first release on npm: the release build of 0.1.0 failed in CI and was never published.

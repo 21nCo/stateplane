@@ -1,6 +1,6 @@
 {
   "name": "@stateplane/cli",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Stateplane command line: shared state for all your agents. `npx stateplane` runs it.",
   "license": "MIT",
   "type": "module",
