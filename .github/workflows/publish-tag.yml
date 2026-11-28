@@ -86,10 +86,11 @@ jobs:
           fi
 
       - name: Install locked dependencies without lifecycle scripts
+        # No install script runs in the release job (workerd's could download a binary the lockfile doesn't pin).
+        # esbuild needs none: its command, left as its JavaScript launcher, runs the binary from its platform package.
+        # Don't add "pnpm rebuild esbuild": that swaps the launcher for the native binary, which pnpm's command shim
+        # still runs with node, and the CLI's build fails.
         run: pnpm install --frozen-lockfile --ignore-scripts
-
-      - name: Build audited native dependencies
-        run: pnpm rebuild esbuild
 
       - name: Check release targets and package boundaries
         run: node --test test/release-targets.test.js && node scripts/check-boundaries.mjs
