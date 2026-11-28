@@ -51,6 +51,7 @@ minimumReleaseAgeExclude:
   - '@searchfn/*'
   - '@secfn/*'
   - '@sendfn/*'
+  - '@stateplane/*'
   - '@subset.dev/*'
   - '@superfunctions/*'
   - '@testfn/*'
