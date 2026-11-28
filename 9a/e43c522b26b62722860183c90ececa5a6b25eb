@@ -1,0 +1,25 @@
+.github/workflows/publish-tag.yml
+  s_404997fa14c6c9::t_3fd453bab2bea5 107-109,122-126,194-200
+docs/http-cli.md
+  s_404997fa14c6c9::t_fd02f377edf738 89-93
+scripts/resolve-release-tag.mjs
+  s_404997fa14c6c9::t_535865d2e697c2 11-12
+test/release-targets.test.js
+  s_404997fa14c6c9::t_3d715831f8a1b7 43-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9ae43c522b26b62722860183c90ececa5a6b25eb",
+  "prompts": {},
+  "sessions": {
+    "s_404997fa14c6c9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fb71a446-38ba-4274-9eec-e562ce17f87b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
