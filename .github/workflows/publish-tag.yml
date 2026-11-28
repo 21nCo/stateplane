@@ -199,9 +199,19 @@ jobs:
             echo "Expected exactly one package tarball, found ${#tarballs[@]}" >&2
             exit 1
           fi
-          # A stable version gets npm's default tag, so npm refuses to move `latest` back to a lower version (a retried
-          # older release); a prerelease goes to `next`.
+          # A stable version gets npm's default tag, `latest`; a prerelease goes to `next`. npm only refuses to lower
+          # `latest` when it could read the registry's versions, so the run reads `latest` itself first and stops when
+          # that fails or this version is not above it (a retried older release).
           if [[ "${NPM_TAG}" == "latest" ]]; then
+            read -r name version < <(tar -xOzf "${tarballs[0]}" package/package.json | node -e 'const m = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log(m.name, m.version)')
+            if ! latest="$(npm view "${name}" dist-tags.latest)" || [[ -z "${latest}" ]]; then
+              echo "Could not read the latest version of ${name} from npm; not publishing." >&2
+              exit 1
+            fi
+            if ! node -e 'const [a, b] = process.argv.slice(1).map((v) => v.split(/[-+]/)[0].split(".").map(Number)); const i = a.findIndex((n, k) => n !== b[k]); process.exit(i >= 0 && a[i] > b[i] ? 0 : 1)' "${version}" "${latest}"; then
+              echo "${name}@${version} is not above latest (${latest}); not publishing it as latest." >&2
+              exit 1
+            fi
             npm publish "${tarballs[0]}" --access public
           else
             npm publish "${tarballs[0]}" --access public --tag "${NPM_TAG}"
