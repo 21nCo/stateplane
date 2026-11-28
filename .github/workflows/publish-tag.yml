@@ -168,6 +168,8 @@ jobs:
     concurrency:
       group: npm-publish-${{ needs.build.outputs.pkg_name }}
       cancel-in-progress: false
+      # Every waiting release keeps its turn (the default keeps only the newest pending one).
+      queue: max
     permissions:
       contents: read
       id-token: write
