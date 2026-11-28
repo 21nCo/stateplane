@@ -212,7 +212,8 @@ jobs:
             # version is above a prerelease. A registry value that is not a version stops the run.
             if ! node -e '
               const parse = (v) => {
-                const m = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/.exec(v);
+                // The regular expression semver.org gives for a valid SemVer 2.0.0 version.
+                const m = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$/.exec(v);
                 if (!m) { console.error(`not a version: ${v}`); process.exit(2); }
                 return { core: [Number(m[1]), Number(m[2]), Number(m[3])], pre: m[4] !== undefined };
               };
