@@ -1,0 +1,4 @@
+[
+  { "slug": "stateplane-cli", "path": "packages/cli", "name": "@stateplane/cli" },
+  { "slug": "stateplane", "path": "packages/stateplane", "name": "stateplane" }
+]

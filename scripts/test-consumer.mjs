@@ -1,4 +1,4 @@
-import { chmod, copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
@@ -125,6 +125,23 @@ try {
     {cwd:standalone,env:standaloneEnv,encoding:'utf8'});
   if (signedOut.status!==0 || existsSync(join(standalone,'config','token')))
     throw new Error('CLI-only logout left a credential');
+  // The npm package `stateplane` (the front door) installs with only the CLI tarball, pins it to its own version
+  // and runs it as the `stateplane` command.
+  const frontDoorTarball=join(temp,'stateplane.tgz');
+  run('pnpm',['pack','--out',frontDoorTarball],join(root,'packages','stateplane'));
+  const frontDoor=join(temp,'front-door');
+  await mkdir(frontDoor);
+  await writeFile(join(frontDoor,'package.json'),JSON.stringify({name:'stateplane-front-door',private:true}));
+  run('npm',['install','--offline','--no-audit','--no-fund',tarballs[names.indexOf('cli')],frontDoorTarball],frontDoor);
+  const frontDoorManifest=JSON.parse(await readFile(join(frontDoor,'node_modules/stateplane/package.json'),'utf8'));
+  const cliVersion=JSON.parse(await readFile(join(frontDoor,'node_modules/@stateplane/cli/package.json'),'utf8')).version;
+  if (frontDoorManifest.dependencies?.['@stateplane/cli']!==cliVersion || frontDoorManifest.version!==cliVersion)
+    throw new Error('stateplane must pin @stateplane/cli to its own version');
+  if (existsSync(join(frontDoor,'node_modules/@stateplane/contracts')))
+    throw new Error('stateplane install unexpectedly included private contracts');
+  const frontDoorBin=join(frontDoor,'node_modules/stateplane',frontDoorManifest.bin.stateplane);
+  if (JSON.parse(run(process.execPath,[frontDoorBin,'help'],frontDoor)).usage?.startsWith('stateplane ')!==true)
+    throw new Error('stateplane did not run the CLI');
   await writeFile(join(temp, 'package.json'), JSON.stringify({ name: 'stateplane-external-consumer', private: true, type: 'module' }));
   run('npm', ['install', '--no-audit', '--no-fund', ...tarballs], temp);
   await writeFile(join(temp, 'consumer.mjs'), `

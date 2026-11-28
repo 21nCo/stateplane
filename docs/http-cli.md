@@ -78,7 +78,15 @@ Owner sessions can also read the space audit (`GET /v1/spaces/{id}/audit`) and l
 
 ## Install the CLI on a clean machine
 
-Use Node 22.13+ and a tarball built from this checkout:
+Use Node 22.13+. The CLI is published to npm as `@stateplane/cli`, and the
+`stateplane` package runs it (both at the same version):
+
+```sh
+npx stateplane help
+npm install --global stateplane   # or @stateplane/cli
+```
+
+To install a build of this checkout instead, pack it into a tarball:
 
 ```sh
 pnpm --filter @stateplane/contracts build

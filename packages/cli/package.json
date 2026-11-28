@@ -1,6 +1,8 @@
 {
   "name": "@stateplane/cli",
   "version": "0.1.0",
+  "description": "Stateplane command line: shared state for all your agents. `npx stateplane` runs it.",
+  "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -12,11 +14,21 @@
   },
   "files": [
     "dist",
-    "bin"
+    "bin",
+    "README.md"
   ],
   "bin": {
     "stateplane": "./bin/stateplane.js"
   },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/21nCo/stateplane.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/21nCo/stateplane#readme",
   "devDependencies": {
     "@stateplane/contracts": "workspace:*",
     "esbuild": "0.28.1"
