@@ -10,7 +10,7 @@ In short: you keep the copyright in your contribution, you give 21n a licence to
 
 These steps apply once the draft label is removed from `docs/CLA.md`; a comment posted earlier does not count and will be asked for again.
 
-To agree, each contributor (the author and anyone whose commits the pull request includes) comments on the pull request that contains their contribution, whoever opened it, with exactly:
+To agree, each contributor (the author and anyone outside 21n whose work the pull request contains, including suggested code that another person commits) comments on the pull request that contains their contribution, whoever opened it, with exactly:
 
 > I have read the CLA Document and I hereby sign the CLA
 

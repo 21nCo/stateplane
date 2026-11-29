@@ -59,7 +59,7 @@ The `stateplane` package's README, its npm page, is Stateplane's full README (wh
 
 ## Licence
 
-- **Application and server** (everything in this repository except the packages listed below): [GNU AGPL-3.0](LICENSE). Copyright (c) 2026 21n.
+- **Application and server** (everything in this repository except the packages listed below): [GNU AGPL-3.0](LICENSE). Copyright (c) 2026 21n, except third-party files, which keep their own licences and notices.
 - **The packages listed under [MIT packages](#mit-packages):** MIT, each with its own `LICENSE` file.
 - **Commercial licence:** if the AGPL does not suit how you want to use or host Stateplane, a commercial licence is available on request. Write to hello@21n.co.
 
