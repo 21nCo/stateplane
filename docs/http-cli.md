@@ -98,7 +98,7 @@ pnpm --filter @stateplane/contracts build
 pnpm --filter @stateplane/cli build
 cd packages/cli
 pnpm pack --pack-destination /tmp
-npm install --global /tmp/stateplane-cli-0.1.1.tgz
+npm install --global /tmp/stateplane-cli-0.1.2.tgz
 stateplane help
 ```
 
