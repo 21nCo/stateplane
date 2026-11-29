@@ -2,7 +2,7 @@
 
 Version 1.0 (**draft**: signatures are accepted once 21n confirms its legal entity and governing law in section 8 and removes this label)
 
-This agreement is between you ("Contributor") and 21n ("21n"), the maintainer of Stateplane. You agree to it by posting the signing comment described in [CONTRIBUTING.md](../CONTRIBUTING.md) on your pull request. It then applies to all your present and future Contributions to Stateplane.
+This agreement is between you ("Contributor") and 21n ("21n"), the maintainer of Stateplane. You agree to it by posting the signing comment described in [CONTRIBUTING.md](../CONTRIBUTING.md) on the pull request that contains your contribution, once signatures are accepted (after this draft label is removed). It then applies to all your present and future Contributions to Stateplane.
 
 ## 1. Definitions
 
@@ -16,7 +16,7 @@ Recipients of Stateplane receive their copyright rights in your Contribution und
 
 ## 3. Patent licence
 
-You grant 21n and the recipients of software distributed by 21n a perpetual, worldwide, non-exclusive, royalty-free, irrevocable patent licence to make, have made, use, sell, offer to sell, import and otherwise transfer your Contribution, for the patent claims you can license that are necessarily infringed by your Contribution alone or combined with Stateplane. If any entity brings patent litigation alleging that your Contribution or Stateplane infringes a patent, the patent licences this section grants to that entity end on the date it starts the litigation.
+You grant 21n and the recipients of software distributed by 21n a perpetual, worldwide, non-exclusive, royalty-free patent licence, irrevocable except as stated in this section, to make, have made, use, sell, offer to sell, import and otherwise transfer your Contribution, for the patent claims you can license that are necessarily infringed by your Contribution alone or combined with Stateplane. If any entity brings patent litigation alleging that your Contribution or Stateplane infringes a patent, the patent licences this section grants to that entity end on the date it starts the litigation.
 
 ## 4. Your promises
 
