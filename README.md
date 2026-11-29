@@ -59,11 +59,11 @@ The `stateplane` package's README, its npm page, is Stateplane's full README (wh
 
 ## Licence
 
-- **Application and server** (everything in this repository except the packages listed below): [GNU AGPL-3.0](LICENSE).
-- **CLI, SDK and format packages**, which you install and import into your own projects: [MIT](#mit-packages). Each has its own `LICENSE` file.
+- **Application and server** (everything in this repository except the packages listed below): [GNU AGPL-3.0](LICENSE). Copyright (c) 2026 21n.
+- **CLI and the packages it is built from** (the code people install and run on their own machines): [MIT](#mit-packages). Each of these packages has its own `LICENSE` file.
 - **Commercial licence:** if the AGPL does not suit how you want to use or host Stateplane, a commercial licence is available on request. Write to hello@21n.co.
 
 ### MIT packages
 
-- `stateplane` and `@stateplane/cli` (`packages/stateplane`, `packages/cli`): the CLI
-- `@stateplane/contracts` (`packages/contracts`): the request and response contracts the CLI shares with the server
+- `stateplane` and `@stateplane/cli` (`packages/stateplane`, `packages/cli`): the CLI, published to npm.
+- `@stateplane/contracts` (`packages/contracts`): a workspace package bundled into the CLI (not published on its own).

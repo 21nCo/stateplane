@@ -1,24 +1,27 @@
+<!-- Owner to confirm before adoption: legal entity name and governing law (section 8). -->
 # Stateplane Contributor Licence Agreement
 
-Version 1.0 (draft for review before adoption)
+Version 1.0
 
-This agreement is between you ("Contributor") and 21n ("21n"), the maintainer of Stateplane. By signing it, or by submitting a contribution after it takes effect, you agree to the following.
+This agreement is between you ("Contributor") and 21n ("21n"), the maintainer of Stateplane. You agree to it by posting the signing comment described in [CONTRIBUTING.md](../CONTRIBUTING.md) on your pull request. It then applies to all your present and future Contributions to Stateplane.
 
 ## 1. Definitions
 
 "Contribution" means any code, documentation or other material you intentionally submit to Stateplane (for example, as a pull request), including comments and discussions that accompany it.
 
-## 2. Copyright licence
+## 2. Copyright licence to 21n
 
-You keep the copyright in your Contribution. You grant 21n and the recipients of software distributed by 21n a perpetual, worldwide, non-exclusive, royalty-free, irrevocable licence to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense and distribute your Contribution and derivative works, **under any licence terms, including the repository's open-source licences (AGPL-3.0 and MIT) and proprietary or commercial licences**.
+You keep the copyright in your Contribution. You grant 21n a perpetual, worldwide, non-exclusive, royalty-free, irrevocable licence to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense and distribute your Contribution and derivative works, **under any licence terms, including the repository's open-source licences (AGPL-3.0 and MIT) and proprietary or commercial licences**.
+
+Recipients of Stateplane receive their rights in your Contribution under the licence that accompanies the release they receive, not under this agreement.
 
 ## 3. Patent licence
 
-You grant 21n and the recipients of software distributed by 21n a perpetual, worldwide, non-exclusive, royalty-free, irrevocable patent licence to make, have made, use, sell, offer to sell, import and otherwise transfer your Contribution, for the patent claims you can license that are necessarily infringed by your Contribution alone or combined with Stateplane. If you start patent litigation alleging that your Contribution or Stateplane infringes a patent, the patent licences you granted under this agreement end on the date you start it.
+You grant 21n and the recipients of software distributed by 21n a perpetual, worldwide, non-exclusive, royalty-free, irrevocable patent licence to make, have made, use, sell, offer to sell, import and otherwise transfer your Contribution, for the patent claims you can license that are necessarily infringed by your Contribution alone or combined with Stateplane. If any entity brings patent litigation alleging that your Contribution or Stateplane infringes a patent, the patent licences this section grants to that entity end on the date it starts the litigation.
 
 ## 4. Your promises
 
-- You are legally entitled to grant these licences. If your employer has rights in your work, you have permission from them, or they have signed the corporate CLA.
+- You are legally entitled to grant these licences. If your employer has rights in your work, you have written permission from them, or they have signed a corporate CLA.
 - Each Contribution is your original work, or you have identified its source and licence in the pull request and that licence allows you to submit it under this agreement.
 - You will tell 21n if any of this stops being true.
 
@@ -30,6 +33,10 @@ You grant 21n and the recipients of software distributed by 21n a perpetual, wor
 
 You provide your Contribution "as is", without warranties. 21n is not required to use or merge any Contribution.
 
-## 7. General
+## 7. Corporate contributions
 
-This agreement applies to all your present and future Contributions to Stateplane. It is governed by the law that 21n names when it adopts this agreement. [Owner to confirm governing law and the legal entity name before adoption.]
+An employer may sign a corporate CLA on request. Until it does, the individual CLA plus written employer permission is accepted.
+
+## 8. General
+
+This agreement is governed by the law of the jurisdiction that 21n names when it adopts it.
