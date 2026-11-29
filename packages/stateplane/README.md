@@ -129,4 +129,4 @@ globally before, run `npm uninstall --global @stateplane/cli` first.
 
 ## Licence
 
-MIT. See [LICENSE](./LICENSE). The Stateplane application and server are licensed separately under the AGPL-3.0; see the [repository README](https://github.com/21nCo/stateplane#licence).
+MIT. See [LICENSE](https://github.com/21nCo/stateplane/blob/HEAD/packages/stateplane/LICENSE). The Stateplane application and server are licensed separately under the AGPL-3.0; see the [repository README](https://github.com/21nCo/stateplane#licence).

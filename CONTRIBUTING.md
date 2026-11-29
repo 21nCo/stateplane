@@ -8,6 +8,8 @@ The CLA is a draft until 21n confirms its legal entity and governing law. Until 
 
 In short: you keep the copyright in your contribution, you give 21n a licence to use it under the repository's open-source licences and to relicense it, including under commercial terms, and you confirm you have the right to contribute it.
 
+These steps apply once the draft label is removed from `docs/CLA.md`; a comment posted earlier does not count and will be asked for again.
+
 To agree, each contributor (the author and anyone whose commits the pull request includes) comments on the pull request that contains their contribution, whoever opened it, with exactly:
 
 > I have read the CLA Document and I hereby sign the CLA
