@@ -1,7 +1,6 @@
-<!-- Owner to confirm before adoption: legal entity name and governing law (section 8). -->
 # Stateplane Contributor Licence Agreement
 
-Version 1.0
+Version 1.0 (**draft**: signatures are accepted once 21n confirms its legal entity and governing law in section 8 and removes this label)
 
 This agreement is between you ("Contributor") and 21n ("21n"), the maintainer of Stateplane. You agree to it by posting the signing comment described in [CONTRIBUTING.md](../CONTRIBUTING.md) on your pull request. It then applies to all your present and future Contributions to Stateplane.
 
@@ -13,7 +12,7 @@ This agreement is between you ("Contributor") and 21n ("21n"), the maintainer of
 
 You keep the copyright in your Contribution. You grant 21n a perpetual, worldwide, non-exclusive, royalty-free, irrevocable licence to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense and distribute your Contribution and derivative works, **under any licence terms, including the repository's open-source licences (AGPL-3.0 and MIT) and proprietary or commercial licences**.
 
-Recipients of Stateplane receive their rights in your Contribution under the licence that accompanies the release they receive, not under this agreement.
+Recipients of Stateplane receive their copyright rights in your Contribution under the licence that accompanies the release they receive, not under this agreement (patent rights are covered separately by section 3).
 
 ## 3. Patent licence
 
