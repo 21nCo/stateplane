@@ -1,0 +1,61 @@
+CONTRIBUTING.md
+  s_02ccc8561c6fe3::t_6c5a98afb23fc5 1-25
+LICENSE
+  s_02ccc8561c6fe3::t_5302c85c995805 1-661
+README.md
+  s_02ccc8561c6fe3::t_7ac1154ff8ca06 59-69
+app/package.json
+  s_02ccc8561c6fe3::t_05cee693551fa3 3
+docs/CLA.md
+  s_02ccc8561c6fe3::t_5e3b0f7bfe1708 1-35
+package.json
+  s_02ccc8561c6fe3::t_800b41f26cb6c5 3
+packages/api/package.json
+  s_02ccc8561c6fe3::t_4c4c57e3b820cf 3
+packages/application/package.json
+  s_02ccc8561c6fe3::t_1cb1a5cb2c4206 3
+packages/auth/package.json
+  s_02ccc8561c6fe3::t_9d868a87699549 3
+packages/cli/LICENSE
+  s_02ccc8561c6fe3::t_a8e3839130e14c 1-21
+packages/cli/README.md
+  s_02ccc8561c6fe3::t_a4c340ccf54c2d 83-86
+packages/contracts/LICENSE
+  s_02ccc8561c6fe3::t_d8e80454ff7c36 1-21
+packages/contracts/package.json
+  s_02ccc8561c6fe3::t_2f2161cb9ec3c3 3
+packages/mcp/package.json
+  s_02ccc8561c6fe3::t_e01cfb17d84cdd 3
+packages/postgres/package.json
+  s_02ccc8561c6fe3::t_8ac79abd077994 3
+packages/read-model/package.json
+  s_02ccc8561c6fe3::t_77d10214c8800b 3
+packages/retrieval/package.json
+  s_02ccc8561c6fe3::t_9a9fdd21f5a20e 3
+packages/stateplane/LICENSE
+  s_02ccc8561c6fe3::t_8ef5a604db048b 1-21
+packages/stateplane/README.md
+  s_02ccc8561c6fe3::t_42d8951b04fa68 129-132
+packages/storage/package.json
+  s_02ccc8561c6fe3::t_281bfbc9582b08 3
+packages/testing/package.json
+  s_02ccc8561c6fe3::t_7feae5865f7c27 3
+packages/workers/package.json
+  s_02ccc8561c6fe3::t_a1da5f17463d45 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4c596e93a32dc1f3b2e39d7f3ec5107531d2d19f",
+  "prompts": {},
+  "sessions": {
+    "s_02ccc8561c6fe3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_02ccc8561c6fe3",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
