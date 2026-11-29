@@ -56,3 +56,14 @@ git tag stateplane-v0.1.2 && git push origin stateplane-v0.1.2
 The `stateplane` package's README, its npm page, is Stateplane's full README (what it is, install, CLI usage, configuration and docs), with `@stateplane/cli` listed only in a short Packages section near the end; its command section matches the CLI README's word for word, and `test/front-door-readme.test.js` checks that and that it names every command the CLI accepts. A README change reaches npm only with a release of both packages.
 
 0.1.1 is the first release on npm: the release build of 0.1.0 failed in CI and was never published. The **Publish tagged package** workflow (`.github/workflows/publish-tag.yml`) checks that the tag matches the package's exact version, builds the package and the workspace packages it needs, packs it with pnpm, installs the tarball in a clean project and runs `stateplane help`, then publishes it from a separate job through npm trusted publishing (GitHub Actions OIDC). It has no npm token. The `stateplane` run first checks that `@stateplane/cli` is on npm at the same version. Each package's trusted publisher on npmjs.com is GitHub Actions, organization `21nCo`, repository `stateplane`, workflow `publish-tag.yml`, no environment, with **Allow npm publish** on. npm expires a new trusted publisher that has not completed a publish within 2 days, so push the tag soon after adding it. npm can only attach a trusted publisher to a package that already exists: a package's first release needs a maintainer to claim the name with a `0.0.0` placeholder (a `package.json` with only `name` and `version`, `npm publish --access public` with 2FA) and deprecate that placeholder after the release. Never hand-publish a real version. Prerelease versions publish under the `next` dist-tag. A failed run can be retried with the workflow's manual dispatch on the existing tag (`gh workflow run publish-tag.yml --ref <tag> -f release_tag=<tag>`).
+
+## Licence
+
+- **Application and server** (everything in this repository except the packages listed below): [GNU AGPL-3.0](LICENSE).
+- **CLI, SDK and format packages**, which you install and import into your own projects: [MIT](#mit-packages). Each has its own `LICENSE` file.
+- **Commercial licence:** if the AGPL does not suit how you want to use or host Stateplane, a commercial licence is available on request. Write to hello@21n.co.
+
+### MIT packages
+
+- `stateplane` and `@stateplane/cli` (`packages/stateplane`, `packages/cli`): the CLI
+- `@stateplane/contracts` (`packages/contracts`): the request and response contracts the CLI shares with the server
