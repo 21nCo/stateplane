@@ -1,0 +1,21 @@
+packages/cli/README.md
+  s_b7546bb15c0313::t_61cf99ed74677a 72-73
+packages/stateplane/README.md
+  s_b7546bb15c0313::t_f9ecca93ecd491 81-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6bafb28f96f16002df0d0aa0627f7fc8d1bd0d9d",
+  "prompts": {},
+  "sessions": {
+    "s_b7546bb15c0313": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1896e3e0-cbe7-4fb2-b40a-dbb9a6bdc4e0",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
