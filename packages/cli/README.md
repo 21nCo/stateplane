@@ -69,8 +69,8 @@ take neither); `batches ingest --file` instead reads an NDJSON batch, one record
 
 `stateplane help` prints the usage. Record writes and source, claim and link creation take `--idempotency-key` (batch
 ingests take `--operation-key`); record replace, patch and delete take `--expected-revision`, and every record write
-accepts an optional `--expected-schema-version`: a new write is refused unless it equals the collection's current
-schema version. To recover a record write whose outcome is unknown, repeat the identical request with the same
+accepts an optional `--expected-schema-version`; when it is given, a new write is refused unless it equals the
+collection's current schema version. To recover a record write whose outcome is unknown, repeat the identical request with the same
 credential, selected space and idempotency key: a different credential cannot recover the original receipt and may
 write again. Other writes have their own recovery rules; see the docs.
 
