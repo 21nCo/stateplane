@@ -107,8 +107,8 @@ return `next`, passed back with `--after`.
 
 ## Documentation
 
-- [HTTP and CLI v1](https://github.com/21nCo/stateplane/blob/main/docs/http-cli.md): every command, recovery rules,
-  paging and the error codes
+- [HTTP and CLI v1](https://github.com/21nCo/stateplane/blob/main/docs/http-cli.md): install, configuration,
+  credentials, worked examples, paging and recovery rules
 - [The v1 logical contract](https://github.com/21nCo/stateplane/blob/main/contracts/v1.md)
 - [Evidence storage](https://github.com/21nCo/stateplane/blob/main/docs/evidence-storage.md),
   [retrieval and context bundles](https://github.com/21nCo/stateplane/blob/main/docs/retrieval-projections.md),
