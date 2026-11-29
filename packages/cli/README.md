@@ -23,7 +23,7 @@ read its records:
 ```sh
 stateplane config endpoint --url https://stateplane.example.invalid/
 stateplane auth login --token-stdin --store file < /private/path/token
-space="sp_$(uuidgen | tr 'A-Z' 'a-z')"
+space="$(node -p '"sp_" + crypto.randomUUID()')"
 stateplane spaces create --space "$space"
 stateplane spaces select --space "$space"
 stateplane collections define --collection entries --file ./entries.json
@@ -69,7 +69,8 @@ take neither); `batches ingest --file` instead reads an NDJSON batch, one record
 
 `stateplane help` prints the usage. Record writes and source, claim and link creation take `--idempotency-key` (batch
 ingests take `--operation-key`); record replace, patch and delete take `--expected-revision`, and every record write
-accepts an optional `--expected-schema-version`, which must equal the collection's current schema version.
+accepts an optional `--expected-schema-version`: a new write is refused unless it equals the collection's current
+schema version. To recover a write whose outcome is unknown, repeat the original request exactly, flags included.
 
 Paging differs by command. `spaces list` and `collections list` return `{items,cursor}`: pass `cursor` back with
 `--cursor` until it is `null`. `records query` returns `nextCursor` for `--cursor`. `events list` also returns
