@@ -1,0 +1,23 @@
+CONTRIBUTING.md
+  s_8ef1e90ec6c698::t_adade9cf42e421 11-12
+packages/cli/README.md
+  s_8ef1e90ec6c698::t_a855d677b260c4 86
+packages/stateplane/README.md
+  s_8ef1e90ec6c698::t_b111f1d65d492c 132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bf109300a13956e1888f2885d4f8d6c301c1550d",
+  "prompts": {},
+  "sessions": {
+    "s_8ef1e90ec6c698": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_8ef1e90ec6c698",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
