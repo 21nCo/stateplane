@@ -17,24 +17,25 @@ Requires Node.js 22.13 or newer. Docs: [HTTP and CLI v1](https://github.com/21nC
 
 <!-- region:commands -->
 Configure an HTTPS endpoint (plain HTTP is accepted only for loopback development), sign in with an owner session
-token on stdin, create and select a space, define a collection, then write and read its records:
+token on stdin, create and select a space (with a new `sp_<UUID>` ID you keep), define a collection, then write and
+read its records:
 
 ```sh
 stateplane config endpoint --url https://stateplane.example.invalid/
 stateplane auth login --token-stdin --store file < /private/path/token
-stateplane spaces create --space sp_123e4567-e89b-42d3-a456-426614174000
-stateplane spaces select --space sp_123e4567-e89b-42d3-a456-426614174000
+space="sp_$(uuidgen | tr 'A-Z' 'a-z')"
+stateplane spaces create --space "$space"
+stateplane spaces select --space "$space"
 stateplane collections define --collection entries --file ./entries.json
 stateplane records create --collection entries --key item-1 \
   --data '{"label":"Item 1","state":"open"}' --idempotency-key req-a
 stateplane records query --collection entries --limit 25 --predicates '[]'
-stateplane batches ingest --collection entries --operation-key import-1 --file ./items.ndjson
 stateplane retrieval search --data '{"query":"harbor beacon","kinds":["record","claim"],"limit":5}'
-stateplane analysis aggregate --collection entries --data '{"groupBy":[{"field":"state"}],"metrics":[{"op":"count"}]}'
+stateplane analysis aggregate --collection entries --data '{"metrics":[{"op":"count"}]}'
 ```
 
 `entries.json` is the collection's first version: a closed JSON Schema (Draft 2020-12) and its index declarations.
-`state` is declared filterable so that `analysis aggregate` can group by it:
+A declared index starts pending; filtering, sorting and grouping by it wait until it is ready (see the docs):
 
 ```json
 {"slug":"entries","version":1,"schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object",
@@ -47,8 +48,8 @@ grants cover: select its space with `spaces select --space <ID>` and work in tho
 
 Every command prints one JSON value on stdout on success, and one JSON error on stderr with a nonzero exit on failure.
 It never prints a bearer token, request body or provider error. Space-scoped commands use the selected space unless
-given `--space`. `--data` and `--file` supply a JSON payload; give at most one of them (`analysis submit` may take
-neither).
+given `--space`. A command with a JSON payload takes it through `--data` or `--file`, never both (`analysis submit` may
+take neither); `batches ingest --file` instead reads an NDJSON batch, one record request per line (see the docs).
 
 | Group | Commands |
 | --- | --- |
@@ -68,10 +69,11 @@ neither).
 
 `stateplane help` prints the usage. Record writes and source, claim and link creation take `--idempotency-key` (batch
 ingests take `--operation-key`); record replace, patch and delete take `--expected-revision`, and every record write
-accepts an optional `--expected-schema-version`, which refuses the write after an incompatible schema revision.
+accepts an optional `--expected-schema-version`, which must equal the collection's current schema version.
 
 Paging differs by command. `spaces list` and `collections list` return `{items,cursor}`: pass `cursor` back with
 `--cursor` until it is `null`. `records query` returns `nextCursor` for `--cursor`. `events list` also returns
-`nextCursor`, a position to poll from that is never `null` (an empty poll keeps it). `claims list` and `links list`
+`nextCursor`, a position to poll from: poll without `--cursor` until it is not `null`, then keep passing the latest one
+(an empty poll returns the same position). `claims list` and `links list`
 return `next`, passed back with `--after`.
 <!-- endregion:commands -->

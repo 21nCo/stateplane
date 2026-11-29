@@ -24,7 +24,7 @@ test('the stateplane README is the full product README, in step with the CLI REA
   const rows = new Map([...commands.matchAll(/^\| `([a-z]+)` \| (.+) \|$/gm)].map(match => [match[1], match[2]]));
   for (const command of accepted) {
     const [group, action] = command.split(' ');
-    const listed = [...(rows.get(group) ?? '').matchAll(/`([a-z-]+)/g)].map(match => match[1]);
+    const listed = [...(rows.get(group) ?? '').matchAll(/`([^`\s]+)/g)].map(match => match[1]);
     assert(listed.includes(action), `the README command table must list ${command}`);
   }
 
