@@ -1,0 +1,19 @@
+CONTRIBUTING.md
+  s_ac3c366607eebd::t_27434a7c95d7ea 3,5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5471e50893a9a9571162bd7d2df3974487c8d618",
+  "prompts": {},
+  "sessions": {
+    "s_ac3c366607eebd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_ac3c366607eebd",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
