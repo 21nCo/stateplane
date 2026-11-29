@@ -1,0 +1,23 @@
+packages/cli/README.md
+  s_b7546bb15c0313::t_8a5605ae15c238 12,19-20,27,29,36-47,50-51,64-65,71-76
+packages/stateplane/README.md
+  s_b7546bb15c0313::t_c10465d876ffdc 15-16,19-20,25-26,33,35,42-53,56-57,70-71,77-82,92-94,118-120
+test/front-door-readme.test.js
+  s_b7546bb15c0313::t_98780da70eb639 8,27-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d9d15dbdcbce82d6f05bac4403b6feca4be8ea24",
+  "prompts": {},
+  "sessions": {
+    "s_b7546bb15c0313": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1896e3e0-cbe7-4fb2-b40a-dbb9a6bdc4e0",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
