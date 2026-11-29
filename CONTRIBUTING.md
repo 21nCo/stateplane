@@ -1,8 +1,8 @@
 # Contributing to Stateplane
 
-Thank you for your interest in Stateplane. The application and server are licensed under the GNU AGPL-3.0, and the packages listed in the README's Licence section under the MIT licence. 21n also offers Stateplane under a commercial licence. To keep that possible, a pull request from outside 21n is merged only after every contributor whose work it includes has agreed to the [Contributor Licence Agreement](docs/CLA.md). Work by 21n employees and contractors acting for 21n, and by 21n-operated bots and automated dependency updates, is exempt.
+Thank you for your interest in Stateplane. The application and server are licensed under the GNU AGPL-3.0, and the packages listed under "MIT packages" in the README's Licence section under the MIT licence. 21n also offers Stateplane under a commercial licence. To keep that possible, a pull request that includes work by anyone outside 21n, whoever opened it, is merged only after every such contributor has agreed to the [Contributor Licence Agreement](docs/CLA.md). Work by 21n employees and contractors acting for 21n, and by 21n-operated bots and automated dependency updates, is exempt.
 
-The CLA is a draft until 21n confirms its legal entity and governing law. Until the draft label is removed from `docs/CLA.md`, signatures are not accepted and outside pull requests wait; sign-offs alone do not make them mergeable.
+The CLA is a draft until 21n confirms its legal entity and governing law. Until the draft label is removed from `docs/CLA.md`, signatures are not accepted and pull requests that include outside work wait; sign-offs alone do not make them mergeable.
 
 ## Contributor licence agreement (CLA)
 
