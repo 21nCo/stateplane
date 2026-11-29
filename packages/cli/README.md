@@ -80,3 +80,7 @@ Paging differs by command. `spaces list` and `collections list` return `{items,c
 (an empty poll returns the same position). `claims list` and `links list`
 return `next`, passed back with `--after`.
 <!-- endregion:commands -->
+
+## Licence
+
+MIT. See [LICENSE](https://github.com/21nCo/stateplane/blob/HEAD/packages/cli/LICENSE). The Stateplane application and server are licensed separately under the AGPL-3.0; see the [repository README](https://github.com/21nCo/stateplane#licence).
