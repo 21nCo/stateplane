@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 // The stateplane package's README is Stateplane's full README on npm. Its command section is the CLI README's, word
 // for word, and names every command the CLI accepts.
 const root = new URL('../', import.meta.url);
-const read = path => readFile(new URL(path, root), 'utf8');
+const read = async path => (await readFile(new URL(path, root), 'utf8')).replace(/\r\n/g, '\n');
 const region = (text, name) => {
   const match = new RegExp(`<!-- region:${name} -->\\n([\\s\\S]*?)<!-- endregion:${name} -->`).exec(text);
   assert(match, `missing region ${name}`);
@@ -24,7 +24,8 @@ test('the stateplane README is the full product README, in step with the CLI REA
   const rows = new Map([...commands.matchAll(/^\| `([a-z]+)` \| (.+) \|$/gm)].map(match => [match[1], match[2]]));
   for (const command of accepted) {
     const [group, action] = command.split(' ');
-    assert(new RegExp(`\`${action}\\b`).test(rows.get(group) ?? ''), `the README command table must list ${command}`);
+    const listed = [...(rows.get(group) ?? '').matchAll(/`([a-z-]+)/g)].map(match => match[1]);
+    assert(listed.includes(action), `the README command table must list ${command}`);
   }
 
   const code = [...bare.matchAll(/```[a-z]*\n([\s\S]*?)```/g)].map(match => match[1]).join('\n');
