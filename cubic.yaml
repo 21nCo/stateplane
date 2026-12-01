@@ -19,7 +19,7 @@ reviews:
     # Larger PRs (reviewable added plus removed lines) get no automatic review; a
     # `@cubic-dev-ai review this PR` comment still reviews one, up to cubic's 50,000-line ceiling.
     max_changed_lines: 10000
-    # Release bumps and ports of already-reviewed code from super-functions.next.
+    # Release bumps and ports of code already reviewed elsewhere (sync PRs).
     # A comment can still request a review.
     pr_titles:
       # Titles match as globs (? is any one character)
@@ -30,8 +30,8 @@ reviews:
     head_branches:
       - 'release/**'
       - 'sync/**'
-    # Set when the PR is opened (a label added later doesn't undo the opening review). Promotion
-    # PRs of reviewed code (nucleum dev into pre, pre into live) get the release label.
+    # Set when the PR is opened (a label added later doesn't undo the opening review). Give
+    # version-only release PRs and promotions of reviewed code the release label.
     pr_labels:
       - 'release'
       - 'sync'
