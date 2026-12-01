@@ -6,13 +6,17 @@ Thank you for your interest in Stateplane. The application and server are licens
 
 In short: you keep the copyright in your contribution, you give 21n a licence to use it under the repository's open-source licences and to relicense it, including under commercial terms, and you confirm you have the right to contribute it.
 
+Comments posted before this version of the CLA was published (December 2026) do not count and will be asked for again.
+
 To agree, each contributor outside 21n whose work the pull request contains (whether they opened it, committed to it, or suggested code that another person commits) comments on the pull request that contains their contribution, whoever opened it, with exactly:
 
 > I have read the CLA Document and I hereby sign the CLA
 
-This works the same whether or not the CLA bot is enabled for the repository. When it is, the bot checks for the comment and records your signature against your GitHub account, and it covers all your later contributions, and you sign once for Skillplane, Stateplane and OMR together. Until then, a maintainer records the comment and the date.
+Or, when the CLA Assistant check on the pull request offers it, click to sign there. Either way you sign once: your signature covers all your later contributions to Skillplane, Stateplane and OMR.
 
-Contributing for an employer: a corporate CLA is available on request from the address in the README. Until you have it, the individual CLA together with written permission from your employer is accepted.
+This works the same whether or not the CLA bot is enabled for the repository. When it is, the bot checks for the comment and records your signature against your GitHub account, and it covers all your later contributions. Until then, a maintainer records the comment and the date.
+
+Contributing for an employer: your employer can sign the same agreement as a corporate contributor, through a person authorised to bind it, by a written request to the address in the README (the signing comment never signs for a company). Until it does, the individual agreement together with written permission from your employer is accepted.
 
 ### Sign-off (DCO)
 
