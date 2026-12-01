@@ -4,13 +4,13 @@ Version 1.0
 
 This agreement is between you ("Contributor") and Phinative Soft Private Limited, a company incorporated in India (CIN U62099TS2025PTC197740) with its registered office at Plot 492, Pent house, Venkata Ramana Colony, JNTU Kukatpally, Tirumalagiri, Hyderabad 500085, Telangana, India, which operates as 21n ("21n").
 
-It covers Skillplane (21nCo/skillplane), Stateplane (21nCo/stateplane) and OMR (21nCo/omr), (each a "Project"). It does not extend to any other project unless 21n publishes a new version of this agreement that names it and you accept that version. **You sign once, and your signature covers all of them.** You agree to it by clicking to sign in the CLA Assistant check on a pull request, or by posting the signing comment described in the CONTRIBUTING.md of the repository on the pull request that contains your contribution. It then applies to all your present and future Contributions to every Project.
+It covers Skillplane (21nCo/skillplane), Stateplane (21nCo/stateplane) and OMR (21nCo/omr) (each a "Project"). It does not extend to any other project unless 21n publishes a new version of this agreement that names it and you accept that version. **You sign once, and your signature covers all of them.** You agree to it by clicking to sign in the CLA Assistant check on a pull request, or by posting the signing comment described in the CONTRIBUTING.md of the repository on the pull request that contains your contribution. It then applies to all your present and future Contributions to every Project.
 
 ## 1. Definitions
 
 "Contribution" means any code, documentation or other material you intentionally submit to a Project (for example, as a pull request), including comments and discussions that accompany it.
 
-"You" means the individual who signs, for yourself. Signing through the CLA Assistant check or by the signing comment binds only that individual. A company or other entity (a "corporate contributor") signs only as described in section 7.
+"You" means the individual who signs, for yourself. Signing through the CLA Assistant check or by the signing comment binds only that individual. A company or other entity (a "corporate contributor") signs only as described in section 7; once it has, "you" also means that entity, which grants the licences in sections 2 and 3 for Contributions made through the GitHub accounts its request lists.
 
 ## 2. Copyright licence to 21n
 
