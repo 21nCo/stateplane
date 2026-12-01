@@ -38,7 +38,7 @@ You provide your Contribution "as is", without warranties. 21n is not required t
 
 ## 7. Corporate contributions
 
-An employer may sign as a corporate contributor only by a written request, signed by a person authorised to bind it, sent to the address in the Project's README. The request expressly accepts this agreement, naming its version and effective date, on behalf of the company, names the company and lists the GitHub accounts it covers, and 21n records it. The signing comment or the CLA Assistant check never signs for a company. Where no corporate signature covers a Contribution and the account it is made through, the individual agreement plus written employer permission is accepted, if that permission itself grants 21n the licences in sections 2 and 3 for the work.
+An employer may sign as a corporate contributor only by a written request, signed by a person authorised to bind it, sent to the address in the Project's README. The request expressly accepts this agreement, naming its version and effective date, on behalf of the company, names the company and lists the GitHub accounts it covers, and 21n records it. The signing comment or the CLA Assistant check never signs for a company. Where no corporate signature covers a Contribution and the account it is made through, the individual agreement plus written employer permission is accepted, if that permission itself grants the licence in section 2 to 21n and the licence in section 3 to 21n and the recipients described there, for the work.
 
 ## 8. General
 
