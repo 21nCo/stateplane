@@ -1,6 +1,6 @@
 # 21n Contributor Licence Agreement
 
-Version 1.0, effective 1 December 2026
+Version 1.0, effective 2 December 2026
 
 This agreement is between you ("Contributor") and Phinative Soft Private Limited, a company incorporated in India (CIN U62099TS2025PTC197740) with its registered office at Plot 492, Pent house, Venkata Ramana Colony, JNTU Kukatpally, Tirumalagiri, Hyderabad 500085, Telangana, India, which operates as 21n ("21n").
 
@@ -10,7 +10,7 @@ It covers Skillplane (21nCo/skillplane), Stateplane (21nCo/stateplane) and OMR (
 
 "Contribution" means any code, documentation or other material you intentionally submit to a Project (for example, as a pull request), including comments and discussions that accompany it.
 
-"You" means the individual who signs, for yourself. Signing through the CLA Assistant check or by the signing comment binds only that individual. A company or other entity (a "corporate contributor") signs only as described in section 7; once it has, "you" also means that entity, which grants the licences in sections 2 and 3 for Contributions made on its behalf through the GitHub accounts its request lists, to the extent it has the right to license them.
+"You" means the individual who signs, for yourself. Signing through the CLA Assistant check or by the signing comment binds only that individual. A company or other entity (a "corporate contributor") signs only as described in section 7; once it has, "you" also means that entity, which grants the licences in sections 2 and 3 for Contributions made on its behalf through the GitHub accounts its request lists, to the extent it has the right to license them. A corporate signature adds to the individual signature of each contributor and never replaces it.
 
 ## 2. Copyright licence to 21n
 
@@ -20,7 +20,7 @@ Recipients of a Project receive their copyright rights in your Contribution unde
 
 ## 3. Patent licence
 
-You grant 21n and the recipients of software distributed by 21n a perpetual, worldwide, non-exclusive, royalty-free patent licence, irrevocable except as stated in this section, to make, have made, use, sell, offer to sell, import and otherwise transfer your Contribution, for the patent claims you can license that are necessarily infringed by your Contribution alone or combined with the Project to which you submitted it. If any entity brings patent litigation alleging that your Contribution, or the Project to which you submitted it, infringes a patent, the patent licence this section grants for that Contribution ends for that entity on the date it starts the litigation.
+You grant 21n and the recipients of software distributed by 21n a perpetual, worldwide, non-exclusive, royalty-free patent licence, irrevocable except as stated in this section, to make, have made, use, sell, offer to sell, import and otherwise transfer your Contribution, alone or as incorporated in the Project to which you submitted it, for the patent claims you can license that are necessarily infringed by your Contribution alone or combined with the Project to which you submitted it. If any entity brings patent litigation alleging that your Contribution, or the Project to which you submitted it, infringes a patent, the patent licence this section grants for that Contribution ends for that entity on the date it starts the litigation.
 
 ## 4. Your promises
 
@@ -38,7 +38,7 @@ You provide your Contribution "as is", without warranties. 21n is not required t
 
 ## 7. Corporate contributions
 
-An employer may sign as a corporate contributor only by a written request, signed by a person authorised to bind it, sent to the address in the Project's README. The request names the company and lists the GitHub accounts it covers, and 21n records it. The signing comment or the CLA Assistant check never signs for a company. Until the employer has signed, the individual agreement plus written employer permission is accepted.
+An employer may sign as a corporate contributor only by a written request, signed by a person authorised to bind it, sent to the address in the Project's README. The request expressly accepts this agreement, naming its version and effective date, on behalf of the company, names the company and lists the GitHub accounts it covers, and 21n records it. The signing comment or the CLA Assistant check never signs for a company. Until the employer has signed, the individual agreement plus written employer permission is accepted.
 
 ## 8. General
 
