@@ -6,7 +6,7 @@ Thank you for your interest in Stateplane. The application and server are licens
 
 In short: you keep the copyright in your contribution, you give 21n a licence to use it under the repository's open-source licences and to relicense it, including under commercial terms, and you confirm you have the right to contribute it.
 
-The CLA covers your contributions whether made before or after you sign. Signatures, clicks or corporate requests made for the earlier draft do not count and will be asked for again.
+The CLA covers your contributions whether made before or after you sign. Signatures, clicks or corporate requests made for an earlier text, including the draft and version 1.2, do not count and will be asked for again.
 
 To agree, each contributor outside 21n whose work the pull request contains (whether they opened it, committed to it, or suggested code that another person commits) signs in with GitHub on the CLA Assistant page linked from the pull request's `license/cla` check and agrees to the CLA there (the page's "Sign in with GitHub to agree" or "I agree" button). A pull request comment does not sign the CLA.
 
