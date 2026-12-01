@@ -20,7 +20,7 @@ Recipients of a Project receive their copyright rights in your Contribution unde
 
 ## 3. Patent licence
 
-You grant 21n and the recipients of software distributed by 21n a perpetual, worldwide, non-exclusive, royalty-free patent licence, irrevocable except as stated in this section, to make, have made, use, sell, offer to sell, import and otherwise transfer your Contribution, alone or as incorporated in the Project to which you submitted it, for the patent claims you can license that are necessarily infringed by your Contribution alone or combined with the Project to which you submitted it. If any entity brings patent litigation alleging that your Contribution, or the Project to which you submitted it, infringes a patent, the patent licence this section grants for that Contribution ends for that entity on the date it starts the litigation.
+You grant 21n and the recipients of software distributed by 21n a perpetual, worldwide, non-exclusive, royalty-free patent licence, irrevocable except as stated in this section, to make, have made, use, sell, offer to sell, import and otherwise transfer your Contribution, alone or as incorporated in the Project to which you submitted it or in any other Project, for the patent claims you can license that are necessarily infringed by your Contribution alone or combined with the Project to which you submitted it. If any entity brings patent litigation alleging that your Contribution, or the Project to which you submitted it, infringes a patent, the patent licence this section grants for that Contribution ends for that entity on the date it starts the litigation.
 
 ## 4. Your promises
 
@@ -38,7 +38,7 @@ You provide your Contribution "as is", without warranties. 21n is not required t
 
 ## 7. Corporate contributions
 
-An employer may sign as a corporate contributor only by a written request, signed by a person authorised to bind it, sent to the address in the Project's README. The request expressly accepts this agreement, naming its version and effective date, on behalf of the company, names the company and lists the GitHub accounts it covers, and 21n records it. The signing comment or the CLA Assistant check never signs for a company. Until the employer has signed, the individual agreement plus written employer permission is accepted.
+An employer may sign as a corporate contributor only by a written request, signed by a person authorised to bind it, sent to the address in the Project's README. The request expressly accepts this agreement, naming its version and effective date, on behalf of the company, names the company and lists the GitHub accounts it covers, and 21n records it. The signing comment or the CLA Assistant check never signs for a company. Until the employer has signed, the individual agreement plus written employer permission that expressly authorises you to grant the licences in sections 2 and 3 on the employer's behalf is accepted.
 
 ## 8. General
 
