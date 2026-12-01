@@ -1,16 +1,16 @@
 # 21n Contributor Licence Agreement
 
-Version 1.2
+Version 1.3
 
 This agreement is between you ("Contributor") and Phinative Soft Private Limited, a company incorporated in India (CIN U62099TS2025PTC197740) with its registered office at Plot 492, Pent house, Venkata Ramana Colony, JNTU Kukatpally, Tirumalagiri, Hyderabad 500085, Telangana, India, which operates as 21n ("21n").
 
-It covers Skillplane (21nCo/skillplane), Stateplane (21nCo/stateplane) and OMR (21nCo/omr) (each a "Project"). It does not extend to any other project unless 21n publishes a new version of this agreement that names it and you accept that version. **You sign once, and your signature covers all of them.** You agree to it by clicking to sign in the CLA Assistant check on a pull request (where the repository runs it, linked to the gist holding this text), or by posting the signing comment described in the CONTRIBUTING.md of the repository on the pull request that contains your contribution. It then applies to all your present and future Contributions to every Project. This agreement covers your Contributions whether made before or after you sign. Signatures, clicks or corporate requests made for the earlier draft do not count and must be repeated.
+It covers Skillplane (21nCo/skillplane), Stateplane (21nCo/stateplane) and OMR (21nCo/omr) (each a "Project"). It does not extend to any other project unless 21n publishes a new version of this agreement that names it and you accept that version. **You sign once, and your signature covers all of them.** You agree to it by signing in with GitHub on the Project's CLA Assistant page and agreeing to this agreement there (the page's "Sign in with GitHub to agree" or "I agree" button), linked from the pull request's `license/cla` check or from the Project's CONTRIBUTING.md (each Project runs CLA Assistant linked to the gist holding this text). It then applies to all your present and future Contributions to every Project. This agreement covers your Contributions whether made before or after you sign. Signatures, clicks or corporate requests made for an earlier text, including the draft and version 1.2, do not count and must be repeated.
 
 ## 1. Definitions
 
 "Contribution" means any code, documentation or other material you intentionally submit to a Project (for example, as a pull request), including comments and discussions that accompany it.
 
-"You" means the individual who signs, for yourself. Signing through the CLA Assistant check or by the signing comment binds only that individual. A company or other entity (a "corporate contributor") signs only as described in section 7; once it has, "you" also means that entity, which grants the licences in sections 2 and 3 for Contributions made on its behalf through the GitHub accounts its request lists, to the extent it has the right to license them. A corporate signature adds to the individual signature of each contributor and never replaces it.
+"You" means the individual who signs, for yourself. Signing through the CLA Assistant page binds only that individual. A company or other entity (a "corporate contributor") signs only as described in section 7; once it has, "you" also means that entity, which grants the licences in sections 2 and 3 for Contributions made on its behalf through the GitHub accounts its request lists, to the extent it has the right to license them. A corporate signature adds to the individual signature of each contributor and never replaces it.
 
 ## 2. Copyright licence to 21n
 
@@ -38,7 +38,7 @@ You provide your Contribution "as is", without warranties. 21n is not required t
 
 ## 7. Corporate contributions
 
-An employer may sign as a corporate contributor only by a written request, signed by a person authorised to bind it, sent to the address in the Project's README. The request expressly accepts this agreement, naming its version, on behalf of the company, names the company and lists the GitHub accounts it covers, and 21n records it. The signing comment or the CLA Assistant check never signs for a company. Where no corporate signature covers a Contribution and the account it is made through, the individual agreement plus written employer permission is accepted, if that permission itself grants the licence in section 2 to 21n and the licence in section 3 to 21n and the recipients described there, for the work.
+An employer may sign as a corporate contributor only by a written request, signed by a person authorised to bind it, sent to the address in the Project's README. The request expressly accepts this agreement, naming its version, on behalf of the company, names the company and lists the GitHub accounts it covers, and 21n records it. Agreeing on the CLA Assistant page never signs for a company. Where no corporate signature covers a Contribution and the account it is made through, the individual agreement plus written employer permission is accepted, if that permission itself grants the licence in section 2 to 21n and the licence in section 3 to 21n and the recipients described there, for the work.
 
 ## 8. General
 
