@@ -1,10 +1,10 @@
 # 21n Contributor Licence Agreement
 
-Version 1.1, effective 2 December 2026
+Version 1.1, effective 1 December 2026
 
 This agreement is between you ("Contributor") and Phinative Soft Private Limited, a company incorporated in India (CIN U62099TS2025PTC197740) with its registered office at Plot 492, Pent house, Venkata Ramana Colony, JNTU Kukatpally, Tirumalagiri, Hyderabad 500085, Telangana, India, which operates as 21n ("21n").
 
-It covers Skillplane (21nCo/skillplane), Stateplane (21nCo/stateplane) and OMR (21nCo/omr) (each a "Project"). It does not extend to any other project unless 21n publishes a new version of this agreement that names it and you accept that version. **You sign once, and your signature covers all of them.** You agree to it by clicking to sign in the CLA Assistant check on a pull request, or by posting the signing comment described in the CONTRIBUTING.md of the repository on the pull request that contains your contribution. It then applies to all your present and future Contributions to every Project. Signatures, clicks and comments made before the effective date are invalid and must be repeated on or after it.
+It covers Skillplane (21nCo/skillplane), Stateplane (21nCo/stateplane) and OMR (21nCo/omr) (each a "Project"). It does not extend to any other project unless 21n publishes a new version of this agreement that names it and you accept that version. **You sign once, and your signature covers all of them.** You agree to it by clicking to sign in the CLA Assistant check on a pull request (where the repository runs it), or by posting the signing comment described in the CONTRIBUTING.md of the repository on the pull request that contains your contribution. It then applies to all your present and future Contributions to every Project. Signatures, clicks and comments made before the effective date do not count as acceptance of this version and must be repeated on or after it; this does not affect licences already validly granted.
 
 ## 1. Definitions
 
@@ -14,7 +14,7 @@ It covers Skillplane (21nCo/skillplane), Stateplane (21nCo/stateplane) and OMR (
 
 ## 2. Copyright licence to 21n
 
-You keep the copyright in your Contribution. You grant 21n a perpetual, worldwide, non-exclusive, royalty-free, irrevocable licence to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense and distribute your Contribution and derivative works, with each licensed right surviving non-use, whether or not 21n exercises any other right and for any period (including for the purposes of sections 19(4) and 30A of the Indian Copyright Act, 1957), **under any licence terms, including the open-source licences of the Project's repository (for example AGPL-3.0 and MIT) and proprietary or commercial licences. This includes the right to relicense your Contribution**, for example under a commercial licence that 21n offers alongside the open-source licences.
+You keep the copyright in your Contribution. You grant 21n a perpetual, worldwide, non-exclusive, royalty-free, irrevocable licence to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense and distribute your Contribution and derivative works, **under any licence terms, including the open-source licences of the Project's repository (for example AGPL-3.0 and MIT) and proprietary or commercial licences. This includes the right to relicense your Contribution**, for example under a commercial licence that 21n offers alongside the open-source licences. Each licensed right survives non-use: it does not lapse if 21n does not exercise it, whether or not 21n exercises any other right and for any period (including for the purposes of sections 19(4) and 30A of the Indian Copyright Act, 1957).
 
 Recipients of a Project receive their copyright rights in your Contribution under the licence that accompanies the release they receive, not under this agreement (patent rights are covered separately by section 3).
 
@@ -24,7 +24,7 @@ You grant 21n and the recipients of software distributed by 21n a perpetual, wor
 
 ## 4. Your promises
 
-- You own, or are authorised to license, the rights you grant under this agreement. Your grant, together with any employer grant under section 7, covers all the rights these licences need in your Contribution, so that nobody else's consent is needed. If your employer has rights in your work, either it has signed this agreement as a corporate contributor under section 7 covering that Contribution and the GitHub account it is made through, or it has given written permission that meets section 7.
+- You own, or are authorised to license, the rights you grant under this agreement. Your grant, together with any employer grant under section 7, is meant to cover all the rights these licences need in your Contribution, apart from third-party material you identify under the next promise, so that nobody else's consent is needed. Each signer's promise is limited to the rights that signer grants. If your employer has rights in your work, either it has signed this agreement as a corporate contributor under section 7 covering that Contribution and the GitHub account it is made through, or it has given written permission that meets section 7.
 - Each Contribution is your original work, or you have identified its source and licence in the pull request and that licence allows you to submit it under this agreement.
 - You will tell 21n if any of this stops being true.
 
