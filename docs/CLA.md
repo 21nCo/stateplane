@@ -20,11 +20,11 @@ Recipients of a Project receive their copyright rights in your Contribution unde
 
 ## 3. Patent licence
 
-You grant 21n and the recipients of software distributed by 21n a perpetual, worldwide, non-exclusive, royalty-free patent licence, irrevocable except as stated in this section, to make, have made, use, sell, offer to sell, import and otherwise transfer your Contribution, alone or as incorporated in the Project to which you submitted it or in any other Project, for the patent claims you can license that are necessarily infringed by your Contribution alone or combined with any Project. If any entity brings patent litigation alleging that your Contribution, or any Project that incorporates it, infringes a patent, the patent licence this section grants for that Contribution ends for that entity on the date it starts the litigation.
+You grant 21n and the recipients of software distributed by 21n a perpetual, worldwide, non-exclusive, royalty-free patent licence, irrevocable except as stated in this section, to make, have made, use, sell, offer to sell, import and otherwise transfer your Contribution, alone or as incorporated in the Project to which you submitted it or in any other Project, for the patent claims you can license that are necessarily infringed by your Contribution alone or combined with any Project. If any entity brings patent litigation alleging that your Contribution, or the Project to which you submitted it or any other Project that incorporates it, infringes a patent, the patent licence this section grants for that Contribution ends for that entity on the date it starts the litigation.
 
 ## 4. Your promises
 
-- You are legally entitled to grant these licences. If your employer has rights in your work, you have written permission from them, or they have signed this agreement as a corporate contributor under section 7.
+- You are legally entitled to grant these licences for the rights you own or are authorised to license; an employer's direct grant under section 7 covers the rights the employer holds. If your employer has rights in your work, you have written permission from them, or they have signed this agreement as a corporate contributor under section 7.
 - Each Contribution is your original work, or you have identified its source and licence in the pull request and that licence allows you to submit it under this agreement.
 - You will tell 21n if any of this stops being true.
 
