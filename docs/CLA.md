@@ -1,26 +1,30 @@
-# Stateplane Contributor Licence Agreement
+# 21n Contributor Licence Agreement
 
-Version 1.0 (**draft**: signatures are accepted once 21n confirms its legal entity and governing law in section 8 and removes this label)
+Version 1.0
 
-This agreement is between you ("Contributor") and 21n ("21n"), the maintainer of Stateplane. You agree to it by posting the signing comment described in [CONTRIBUTING.md](../CONTRIBUTING.md) on the pull request that contains your contribution, once signatures are accepted (after this draft label is removed). It then applies to all your present and future Contributions to Stateplane.
+This agreement is between you ("Contributor") and Phinative Soft Private Limited, a company incorporated in India (CIN U62099TS2025PTC197740) with its registered office at Plot 492, Pent house, Venkata Ramana Colony, JNTU Kukatpally, Tirumalagiri, Hyderabad 500085, Telangana, India, which operates as 21n ("21n").
+
+It covers Skillplane (21nCo/skillplane), Stateplane (21nCo/stateplane) and OMR (21nCo/omr), together with any other 21n project whose repository links to this agreement (each a "Project"). **You sign once, and your signature covers all of them.** You agree to it by posting the signing comment described in the CONTRIBUTING.md of the repository on the pull request that contains your contribution. It then applies to all your present and future Contributions to every Project.
 
 ## 1. Definitions
 
-"Contribution" means any code, documentation or other material you intentionally submit to Stateplane (for example, as a pull request), including comments and discussions that accompany it.
+"Contribution" means any code, documentation or other material you intentionally submit to a Project (for example, as a pull request), including comments and discussions that accompany it.
+
+"You" means the individual who signs. If you sign on behalf of a company or other entity (a "corporate contributor"), "you" also means that entity, and you confirm you are authorised to bind it. The agreement then covers Contributions made by that entity and by its employees and contractors who are authorised to contribute for it.
 
 ## 2. Copyright licence to 21n
 
-You keep the copyright in your Contribution. You grant 21n a perpetual, worldwide, non-exclusive, royalty-free, irrevocable licence to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense and distribute your Contribution and derivative works, **under any licence terms, including the repository's open-source licences (AGPL-3.0 and MIT) and proprietary or commercial licences**.
+You keep the copyright in your Contribution. You grant 21n a perpetual, worldwide, non-exclusive, royalty-free, irrevocable licence to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense and distribute your Contribution and derivative works, **under any licence terms, including the repository's open-source licences (AGPL-3.0 and MIT) and proprietary or commercial licences. This includes the right to relicense your Contribution**, for example under a commercial licence that 21n offers alongside the open-source licences.
 
-Recipients of Stateplane receive their copyright rights in your Contribution under the licence that accompanies the release they receive, not under this agreement (patent rights are covered separately by section 3).
+Recipients of a Project receive their copyright rights in your Contribution under the licence that accompanies the release they receive, not under this agreement (patent rights are covered separately by section 3).
 
 ## 3. Patent licence
 
-You grant 21n and the recipients of software distributed by 21n a perpetual, worldwide, non-exclusive, royalty-free patent licence, irrevocable except as stated in this section, to make, have made, use, sell, offer to sell, import and otherwise transfer your Contribution, for the patent claims you can license that are necessarily infringed by your Contribution alone or combined with Stateplane. If any entity brings patent litigation alleging that your Contribution or Stateplane infringes a patent, the patent licences this section grants to that entity end on the date it starts the litigation.
+You grant 21n and the recipients of software distributed by 21n a perpetual, worldwide, non-exclusive, royalty-free patent licence, irrevocable except as stated in this section, to make, have made, use, sell, offer to sell, import and otherwise transfer your Contribution, for the patent claims you can license that are necessarily infringed by your Contribution alone or combined with the Project. If any entity brings patent litigation alleging that your Contribution or a Project infringes a patent, the patent licences this section grants to that entity end on the date it starts the litigation.
 
 ## 4. Your promises
 
-- You are legally entitled to grant these licences. If your employer has rights in your work, you have written permission from them, or they have signed a corporate CLA.
+- You are legally entitled to grant these licences. If your employer has rights in your work, you have written permission from them, or they have signed this agreement as a corporate contributor.
 - Each Contribution is your original work, or you have identified its source and licence in the pull request and that licence allows you to submit it under this agreement.
 - You will tell 21n if any of this stops being true.
 
@@ -34,8 +38,8 @@ You provide your Contribution "as is", without warranties. 21n is not required t
 
 ## 7. Corporate contributions
 
-An employer may sign a corporate CLA on request. Until it does, the individual CLA plus written employer permission is accepted.
+An employer may sign as a corporate contributor, through an authorised person, by the signing comment or by written request to the address in the Project's README. Until it does, the individual agreement plus written employer permission is accepted.
 
 ## 8. General
 
-This agreement is governed by the law of the jurisdiction that 21n names when it adopts it.
+This agreement is governed by the laws of India. The courts at Hyderabad, Telangana, India have exclusive jurisdiction over any dispute arising from it.
