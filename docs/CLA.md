@@ -14,7 +14,7 @@ It covers Skillplane (21nCo/skillplane), Stateplane (21nCo/stateplane) and OMR (
 
 ## 2. Copyright licence to 21n
 
-You keep the copyright in your Contribution. You grant 21n a perpetual, worldwide, non-exclusive, royalty-free, irrevocable licence to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense and distribute your Contribution and derivative works, without lapsing if 21n does not exercise any licensed right within any period (including for the purposes of sections 19(4) and 30A of the Indian Copyright Act, 1957), **under any licence terms, including the open-source licences of the Project's repository (for example AGPL-3.0 and MIT) and proprietary or commercial licences. This includes the right to relicense your Contribution**, for example under a commercial licence that 21n offers alongside the open-source licences.
+You keep the copyright in your Contribution. You grant 21n a perpetual, worldwide, non-exclusive, royalty-free, irrevocable licence to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense and distribute your Contribution and derivative works, with each licensed right surviving non-use, whether or not 21n exercises any other right and for any period (including for the purposes of sections 19(4) and 30A of the Indian Copyright Act, 1957), **under any licence terms, including the open-source licences of the Project's repository (for example AGPL-3.0 and MIT) and proprietary or commercial licences. This includes the right to relicense your Contribution**, for example under a commercial licence that 21n offers alongside the open-source licences.
 
 Recipients of a Project receive their copyright rights in your Contribution under the licence that accompanies the release they receive, not under this agreement (patent rights are covered separately by section 3).
 
@@ -24,7 +24,7 @@ You grant 21n and the recipients of software distributed by 21n a perpetual, wor
 
 ## 4. Your promises
 
-- You own, or are authorised to license, all the rights these licences need in your Contribution, and nobody else's consent is needed to grant them. An employer's direct grant under section 7 covers the rights the employer holds. If your employer has rights in your work, either it has signed this agreement as a corporate contributor under section 7 covering that Contribution and the GitHub account it is made through, or it has given written permission that meets section 7.
+- You own, or are authorised to license, the rights you grant under this agreement. Your grant, together with any employer grant under section 7, covers all the rights these licences need in your Contribution, so that nobody else's consent is needed. If your employer has rights in your work, either it has signed this agreement as a corporate contributor under section 7 covering that Contribution and the GitHub account it is made through, or it has given written permission that meets section 7.
 - Each Contribution is your original work, or you have identified its source and licence in the pull request and that licence allows you to submit it under this agreement.
 - You will tell 21n if any of this stops being true.
 
