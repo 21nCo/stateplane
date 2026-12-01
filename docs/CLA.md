@@ -1,10 +1,10 @@
 # 21n Contributor Licence Agreement
 
-Version 1.2, effective 1 December 2026
+Version 1.2
 
 This agreement is between you ("Contributor") and Phinative Soft Private Limited, a company incorporated in India (CIN U62099TS2025PTC197740) with its registered office at Plot 492, Pent house, Venkata Ramana Colony, JNTU Kukatpally, Tirumalagiri, Hyderabad 500085, Telangana, India, which operates as 21n ("21n").
 
-It covers Skillplane (21nCo/skillplane), Stateplane (21nCo/stateplane) and OMR (21nCo/omr) (each a "Project"). It does not extend to any other project unless 21n publishes a new version of this agreement that names it and you accept that version. **You sign once, and your signature covers all of them.** You agree to it by clicking to sign in the CLA Assistant check on a pull request (where the repository runs it, linked to the gist holding this text), or by posting the signing comment described in the CONTRIBUTING.md of the repository on the pull request that contains your contribution. It then applies to all your present and future Contributions to every Project. This version is published on 1 December 2026, its effective date. The earlier draft accepted no signatures, so any click, comment or corporate request made for it does not count and must be repeated.
+It covers Skillplane (21nCo/skillplane), Stateplane (21nCo/stateplane) and OMR (21nCo/omr) (each a "Project"). It does not extend to any other project unless 21n publishes a new version of this agreement that names it and you accept that version. **You sign once, and your signature covers all of them.** You agree to it by clicking to sign in the CLA Assistant check on a pull request (where the repository runs it, linked to the gist holding this text), or by posting the signing comment described in the CONTRIBUTING.md of the repository on the pull request that contains your contribution. It then applies to all your present and future Contributions to every Project. This agreement applies to Contributions made on or after the date the CLA Assistant link goes live. The earlier draft accepted no signatures, so any click, comment or corporate request made for it does not count and must be repeated.
 
 ## 1. Definitions
 
