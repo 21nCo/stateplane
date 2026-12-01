@@ -1,6 +1,6 @@
 # 21n Contributor Licence Agreement
 
-Version 1.1, effective 1 December 2026
+Version 1.2, effective 1 December 2026
 
 This agreement is between you ("Contributor") and Phinative Soft Private Limited, a company incorporated in India (CIN U62099TS2025PTC197740) with its registered office at Plot 492, Pent house, Venkata Ramana Colony, JNTU Kukatpally, Tirumalagiri, Hyderabad 500085, Telangana, India, which operates as 21n ("21n").
 
