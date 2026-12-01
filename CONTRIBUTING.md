@@ -6,7 +6,7 @@ Thank you for your interest in Stateplane. The application and server are licens
 
 In short: you keep the copyright in your contribution, you give 21n a licence to use it under the repository's open-source licences and to relicense it, including under commercial terms, and you confirm you have the right to contribute it.
 
-Comments posted before this version of the CLA was published (December 2026) do not count and will be asked for again.
+Comments posted before 1 December 2026, when this version of the CLA took effect, do not count and will be asked for again.
 
 To agree, each contributor outside 21n whose work the pull request contains (whether they opened it, committed to it, or suggested code that another person commits) either clicks to sign in the CLA Assistant check on the pull request, or comments on it with exactly:
 
@@ -14,9 +14,9 @@ To agree, each contributor outside 21n whose work the pull request contains (whe
 
 You sign once: your signature covers all your later contributions to Skillplane, Stateplane and OMR, so a signature recorded in one of them is accepted in the others.
 
-When the CLA Assistant bot is enabled, it records click signatures against your GitHub account. A maintainer records every signing comment, and every signature the bot cannot identify (co-authors and suggesters, for example), with a link to the comment and the date. Before merging, a maintainer checks that every outside contributor whose work is included has a recorded signature, from this repository or from either of the other two.
+When the CLA Assistant bot is enabled, it records click signatures against your GitHub account. A maintainer records every signing comment, and every signature the bot cannot identify (co-authors and suggesters, for example), with a link to the comment and the date. Before merging, a maintainer checks that every outside contributor whose work is included has a recorded individual signature, or works on the employer's behalf through an account listed in a recorded corporate signature, in this repository or in either of the other two.
 
-Contributing for an employer: your employer can sign the same agreement as a corporate contributor, through a person authorised to bind it, by a written request to the address in the README (the signing comment never signs for a company). The request lists the GitHub accounts it covers. Work submitted through a listed account is covered by the employer's signature, and its contributors need not sign individually. Until the employer has signed, the individual agreement together with written permission from your employer is accepted.
+Contributing for an employer: your employer can sign the same agreement as a corporate contributor, through a person authorised to bind it, by a written request to the address in the README (the signing comment never signs for a company). The request lists the GitHub accounts it covers. Work you submit for your employer through a listed account is covered by the employer's signature, and a maintainer adds listed accounts to the CLA Assistant allowlist. Work you submit for yourself, even from a listed account, needs your own signature. Until the employer has signed, the individual agreement together with written permission from your employer is accepted.
 
 ### Sign-off (DCO)
 

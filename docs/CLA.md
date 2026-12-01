@@ -1,6 +1,6 @@
 # 21n Contributor Licence Agreement
 
-Version 1.0
+Version 1.0, effective 1 December 2026
 
 This agreement is between you ("Contributor") and Phinative Soft Private Limited, a company incorporated in India (CIN U62099TS2025PTC197740) with its registered office at Plot 492, Pent house, Venkata Ramana Colony, JNTU Kukatpally, Tirumalagiri, Hyderabad 500085, Telangana, India, which operates as 21n ("21n").
 
@@ -10,7 +10,7 @@ It covers Skillplane (21nCo/skillplane), Stateplane (21nCo/stateplane) and OMR (
 
 "Contribution" means any code, documentation or other material you intentionally submit to a Project (for example, as a pull request), including comments and discussions that accompany it.
 
-"You" means the individual who signs, for yourself. Signing through the CLA Assistant check or by the signing comment binds only that individual. A company or other entity (a "corporate contributor") signs only as described in section 7; once it has, "you" also means that entity, which grants the licences in sections 2 and 3 for Contributions made through the GitHub accounts its request lists.
+"You" means the individual who signs, for yourself. Signing through the CLA Assistant check or by the signing comment binds only that individual. A company or other entity (a "corporate contributor") signs only as described in section 7; once it has, "you" also means that entity, which grants the licences in sections 2 and 3 for Contributions made on its behalf through the GitHub accounts its request lists, to the extent it has the right to license them.
 
 ## 2. Copyright licence to 21n
 
