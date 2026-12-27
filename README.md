@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://cdn.21n.org/stateplane/social/v1/github/banner-dark.png">
+  <img src="https://cdn.21n.org/stateplane/social/v1/github/banner-light.png" alt="Stateplane: Shared state for all your agents" width="100%">
+</picture>
+
 # Stateplane foundation
 
 STA-4's [regional topology, provider budget and provisioning runbook](docs/regional-topology.md) define isolated development and production cells and a disposable Cloudflare-to-Postgres qualification path. Generated configs live under ignored `.data/`; no production route or database is inferred from a local build.
