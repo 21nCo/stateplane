@@ -9,6 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { platform } from 'node:os';
 import { createHttpHandler } from '../packages/api/dist/index.js';
+import { errorContracts } from '../packages/contracts/dist/index.js';
 import { PostgresSpaces, AuthorityError, AuthorityTransaction, postgresServices } from '../packages/postgres/dist/index.js';
 import { StateplaneHttpClient, StateplaneCliError } from '../packages/cli/dist/index.js';
 import { saveToken, loadToken, removeToken, configureToken, removeTrackedTokens,
@@ -100,6 +101,28 @@ function assertErrorParity(http,cli) {
   assert.match(direct.requestId,/^[a-zA-Z0-9_-]{1,80}$/);
   assert.match(fromCli.requestId,/^[a-zA-Z0-9_-]{1,80}$/);
 }
+
+test('HTTP answers take the status of every stable code from the one error table',async()=>{
+  const state=fixture();const handler=createHttpHandler(state);
+  const answer=async code=>{
+    state.services.spaces.get=async()=>{ throw Object.assign(new Error('failed'),{code}); };
+    const response=await handler(new Request('http://127.0.0.1/v1/spaces/sp_a',{headers:{authorization:'Bearer secret-test-token'}}));
+    return [response.status,(await response.json()).error.code];
+  };
+  // Written out, so that a wrong entry in the table does not prove itself.
+  const expected={400:['INVALID_ARGUMENT','SCHEMA_INVALID','SCHEMA_UNSUPPORTED','SCHEMA_BREAKING','CURSOR_INVALID'],
+    401:['UNAUTHENTICATED'],403:['FORBIDDEN'],404:['NOT_FOUND'],423:['SPACE_UNAVAILABLE'],429:['RATE_LIMITED'],
+    409:['REVISION_CONFLICT','UNIQUE_CONFLICT','KEY_RESERVED','LINK_RESTRICTED','IDEMPOTENCY_MISMATCH','SCHEMA_CONFLICT',
+      'BATCH_CONFLICT','BATCH_CANCELLED','RECEIPT_EXPIRED','CONFLICT'],
+    503:['RECEIPT_PENDING','PROVIDER_UNAVAILABLE','BACKPRESSURE','COMMIT_OUTCOME_UNKNOWN','STALE_PLACEMENT']};
+  const retried=['RECEIPT_PENDING','PROVIDER_UNAVAILABLE','BACKPRESSURE','RATE_LIMITED','STALE_PLACEMENT'];
+  assert.deepEqual(Object.values(expected).flat().sort(),Object.keys(errorContracts).sort());
+  for (const [status,codes] of Object.entries(expected)) for (const code of codes) {
+    assert.deepEqual(await answer(code),[Number(status),code]);
+    assert.deepEqual(errorContracts[code],{status:Number(status),retryable:retried.includes(code)});
+    assert.throws(()=>{ errorContracts[code].status=418; },TypeError);
+  }
+});
 
 test('HTTP and installed CLI observe the same receipt; revocation and cursor errors stay structured',async t=>{
   const state=fixture();const handler=createHttpHandler(state);const {server,endpoint}=await serve(handler);

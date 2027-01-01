@@ -198,6 +198,12 @@ importers:
 
   packages/contracts: {}
 
+  packages/engine:
+    dependencies:
+      '@stateplane/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+
   packages/mcp:
     dependencies:
       '@mcpfn/auth':
@@ -266,6 +272,9 @@ importers:
       '@stateplane/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@stateplane/engine':
+        specifier: workspace:*
+        version: link:../engine
 
   packages/workers:
     dependencies:
