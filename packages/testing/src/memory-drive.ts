@@ -140,9 +140,9 @@ export function createMemoryDriveStore(options: MemoryDriveOptions): MemoryDrive
             transaction: run => exclusive(() => {
               const owner = principalId === ownerId;
               const access: DriveAccess[] = [{ collectionId, capability: 'files:write' }];
-              const scope: DriveAdmission = Object.freeze({ credential: owner
+              const scope: DriveAdmission = { credential: owner
                 ? { kind: 'session', credentialId, userPrincipalId: principalId } : { kind: 'api-key', credentialId },
-                spaceId, access, mode: 'write', deadline, principalId, owner, placementGeneration, policyVersion, readOnly });
+                spaceId, access, mode: 'write', deadline, principalId, owner, placementGeneration, policyVersion, readOnly };
               return commit(scope, () => {
                 if (now() >= deadline) fail('BACKPRESSURE');
                 if (readOnly) fail('SPACE_UNAVAILABLE');

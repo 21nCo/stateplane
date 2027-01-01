@@ -53,7 +53,7 @@ export function uploadSession(ref, overrides = {}) {
     target: { parentId: null, name: ref.sessionId }, bytes: 1, partBytes: 5 * chunkBytes, partCount: 1,
     sha256: hash(ref.sessionId), mimeType, state: 'opening', providerUploadId: null,
     stagingKey: ref.sessionId + '-staging', result: null, lockDigest: null, fence: 1, attempts: 0,
-    failureCode: null, updatedAt: stamp, expiresAt: new Date(now() + 60_000).toISOString(),
+    failureCode: null, cleanedAt: null, updatedAt: stamp, expiresAt: new Date(now() + 60_000).toISOString(),
     idempotencyKey: ref.sessionId, requestDigest: hash(ref.sessionId), ...overrides };
 }
 

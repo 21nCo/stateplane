@@ -199,7 +199,7 @@ test('upload state is private, fenced and accepted parts are immutable', async (
   const session = { sessionId: 'upload', collectionId, principalId: ownerId, credentialId: owner.credentialId,
     policyVersion: 1, placementGeneration: 1, target: { parentId: null, name: 'new' }, bytes: 1,
     partBytes: 5242880, partCount: 1, sha256, mimeType: 'text/plain', state: 'opening', providerUploadId: null,
-    stagingKey: 'test-staging', result: null, lockDigest: null, fence: 1, attempts: 0, failureCode: null,
+    stagingKey: 'test-staging', result: null, lockDigest: null, fence: 1, attempts: 0, failureCode: null, cleanedAt: null,
     updatedAt: stamp, expiresAt: new Date(time + 1000).toISOString(), idempotencyKey: 'start', requestDigest: sha256 };
   await run(tx => tx.saveSession(session, null));
   const open = { ...session, state: 'open', fence: 2, providerUploadId: 'test-provider' };
