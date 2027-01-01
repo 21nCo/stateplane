@@ -8,14 +8,17 @@ const root = resolve(import.meta.dirname, '..');
 const requireFromApp = createRequire(join(root, 'app/package.json'));
 const { parse: parseSvelte } = requireFromApp('svelte/compiler');
 const roles = new Map([
-  ['contracts', []], ['application', ['contracts']], ['postgres', ['contracts', 'application', 'retrieval']],
+  ['contracts', []], ['engine', ['contracts']], ['application', ['contracts']],
+  ['postgres', ['contracts', 'application', 'retrieval']],
   ['auth', ['contracts']], ['storage', ['application', 'contracts']], ['retrieval', ['contracts']],
   ['workers', ['application', 'contracts']], ['api', ['application', 'auth', 'contracts']],
-  ['mcp', ['application', 'auth', 'contracts']], ['cli', ['contracts']], ['testing', ['contracts']],
+  ['mcp', ['application', 'auth', 'contracts']], ['cli', ['contracts']], ['testing', ['contracts', 'engine']],
   ['read-model', []],
   // The npm package `stateplane`: a bin that runs the published CLI at its own version.
   ['stateplane', ['cli']]
 ]);
+const closedPackages = new Set(['engine']);
+const postgresDriver = /^(?:pg|postgres|@types\/pg)(?:\/|$)/;
 
 /** List source files recursively for the workspace boundary scan. */
 async function walk(dir) {
@@ -118,8 +121,15 @@ function sourceLocation(path, base) {
 function specifierProblems(rel, role, browser, specifier, local) {
   const problems = [];
   const target = specifier.match(/^@stateplane\/([^/]+)/)?.[1] ?? local.match(/^packages\/([^/]+)/)?.[1];
-  if (role && target && target !== role && !roles.get(role)?.includes(target)) problems.push(`${rel}: forbidden dependency ${specifier}`);
+  if (closedPackages.has(role)) {
+    const internal = local.startsWith(`packages/${role}/`);
+    const allowed = roles.get(role).some(name => specifier === `@stateplane/${name}`);
+    if (!internal && !allowed) problems.push(`${rel}: forbidden dependency ${specifier}`);
+  } else if (role && target && target !== role && !roles.get(role)?.includes(target)) {
+    problems.push(`${rel}: forbidden dependency ${specifier}`);
+  }
   if (browser && target && target !== 'contracts') problems.push(`${rel}: browser imports ${specifier}`);
+  if (role === 'application' && postgresDriver.test(specifier)) problems.push(`${rel}: forbidden dependency ${specifier}`);
   const serverLocal = /^app\/src\/lib\/server(?:\/|$)/.test(local) || /\.server(?:\.|$)/.test(local) || /\/\+server(?:\.|$)/.test(local);
   if (browser && (/^(?:node:|pg$|@authfn\/|@mcpfn\/|@superfunctions\/|@datafn\/|\$env\/(?:static|dynamic)\/private|\$lib\/server(?:\/|$))/.test(specifier) || serverLocal)) {
     problems.push(`${rel}: browser imports server package ${specifier}`);
@@ -156,6 +166,16 @@ export async function checkBoundaries(base = root) {
     const names = role === 'cli' ? [...runtime,...Object.keys(pkg.devDependencies ?? {})] : runtime;
     const declared = names.filter(name => name.startsWith('@stateplane/')).map(name => name.split('/')[1]);
     const allowed = roles.get(role);
+    if (closedPackages.has(role) || role === 'application') {
+      for (const group of ['dependencies', 'optionalDependencies', 'peerDependencies', 'devDependencies']) {
+        for (const name of Object.keys(pkg[group] ?? {})) {
+          if ((closedPackages.has(role) || name.startsWith('@stateplane/') || postgresDriver.test(name)) &&
+            !allowed.some(target => name === `@stateplane/${target}`)) {
+            problems.push(`${role}: forbidden dependency ${name} in ${group}`);
+          }
+        }
+      }
+    }
     if (declared.length !== allowed.length || declared.some(name => !allowed.includes(name))) {
       problems.push(`${role}: dependency declaration differs from allowed graph`);
     }

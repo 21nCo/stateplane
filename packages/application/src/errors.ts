@@ -1,13 +1,6 @@
-/** Stable v1 error codes shared by every public transport. */
-export const stableErrorCodes: ReadonlySet<string> = new Set([
-  'INVALID_ARGUMENT','SCHEMA_INVALID','SCHEMA_UNSUPPORTED','SCHEMA_BREAKING','CURSOR_INVALID',
-  'UNAUTHENTICATED','FORBIDDEN','NOT_FOUND','SPACE_UNAVAILABLE',
-  'REVISION_CONFLICT','UNIQUE_CONFLICT','KEY_RESERVED','LINK_RESTRICTED',
-  'IDEMPOTENCY_MISMATCH','SCHEMA_CONFLICT','BATCH_CONFLICT','BATCH_CANCELLED','RECEIPT_EXPIRED',
-  'RECEIPT_PENDING','PROVIDER_UNAVAILABLE','BACKPRESSURE','RATE_LIMITED',
-  'COMMIT_OUTCOME_UNKNOWN','STALE_PLACEMENT','CONFLICT'
-]);
-const retryableCodes = new Set(['RECEIPT_PENDING','PROVIDER_UNAVAILABLE','BACKPRESSURE','RATE_LIMITED','STALE_PLACEMENT']);
+import { errorContracts, type StableErrorCode } from '@stateplane/contracts';
+
+export const stableErrorCodes: ReadonlySet<string> = new Set(Object.keys(errorContracts));
 
 /** A transport-detected failure. The override fixes retryability for limits
  * that cannot succeed when repeated unchanged, such as an oversized body. */
@@ -39,7 +32,8 @@ export function errorCode(error: unknown, read: boolean): string {
  * No override can make a write whose outcome is unknown retryable. */
 export function errorRetryable(error: unknown, code: string, read: boolean): boolean {
   if (code === 'COMMIT_OUTCOME_UNKNOWN' && !read) return false;
-  let canRetry = code === 'COMMIT_OUTCOME_UNKNOWN' || retryableCodes.has(code);
+  let canRetry = code === 'COMMIT_OUTCOME_UNKNOWN' ||
+    (Object.hasOwn(errorContracts, code) && errorContracts[code as StableErrorCode].retryable);
   if (error instanceof TransportFailure && error.retryableOverride !== undefined)
     canRetry = error.retryableOverride;
   else if (typeof (error as { retryable?: unknown })?.retryable === 'boolean')
