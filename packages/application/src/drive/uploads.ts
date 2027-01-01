@@ -106,7 +106,13 @@ async function transfer(deps: DriveDeps, s: UploadSession, p: StoredPart, body: 
       await stream.pipeTo(new WritableStream());
       return p.etag!;
     }
-    const result = await deps.multipart.putPart(s.stagingKey, s.providerUploadId!, p.partNumber, stream, p.bytes);
+    // Aborting the body no longer reaches a store that has all of it, so the wait ends by itself.
+    const stopped = new Promise<never>((_, reject) => {
+      if (deps.signal?.aborted) reject(deps.signal.reason);
+      deps.signal?.addEventListener('abort', () => reject(deps.signal!.reason), { once: true });
+    });
+    const result = await Promise.race([
+      deps.multipart.putPart(s.stagingKey, s.providerUploadId!, p.partNumber, stream, p.bytes), stopped]);
     provider.mayWrite = false;
     if (!checked || result.partNumber !== p.partNumber || !result.etag?.trim()) fail('PROVIDER_UNAVAILABLE');
     return result.etag;
