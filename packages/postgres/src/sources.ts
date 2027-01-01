@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import pg from 'pg';
-import { BlobWriteError, checkExtraction, classifyError, ExtractionError, extractionBounds, parserFor } from '@stateplane/application';
+import { BlobWriteError, checkedBody, checkExtraction, classifyError, ExtractionError, extractionBounds, parserFor } from '@stateplane/application';
 import type { BlobStore, ExtractionSegment, TextExtraction, TextParser } from '@stateplane/application';
 import type { Capability, VerifiedCredential } from '@stateplane/contracts';
 import { commitBeforeDeadline, CommitNotSentDeadlineExceeded } from './commit-deadline.js';
@@ -8,11 +8,17 @@ import { AuthorityError, AuthorityTransaction, clientReadTimedOut, CommitOutcome
 import type { AuthorityScope } from './index.js';
 import { acceptsInProcessObjects, includes, isInProcessProxy, scalarString, utcInstant } from './schema.js';
 import { apply, ceil, createObject, hasOwn, isArray, isSafeInteger, max, min, monotonicNow, NativeError, NativePromise, ObjectPrototype, ownDescriptor,
-  observe, ownKeys, prototypeOf, race, startTimer, stopTimer, wallNow as now } from './intrinsics.js';
+  observe, ownKeys, parseJson, prototypeOf, race, startTimer, stopTimer, wallNow as now } from './intrinsics.js';
 import type { PostgresSpaces } from './spaces.js';
 
 /** One cell's authority pool and original-bytes store. */
 export interface SourceCell { pool: Pick<pg.Pool, 'connect'>; originals: BlobStore }
+/** A cell whose store also lists one prefix a page at a time. Erasure and the sweep need it. */
+export interface ReconcilerCell extends SourceCell {
+  originals: BlobStore & {
+    listPrefix(prefix: string, limit: number, cursor?: string): Promise<{ keys: string[]; cursor?: string }>;
+  };
+}
 export interface OriginalView {
   /** True when no bytes were fetched; `sha256` and `byteSize` are then null. */
   referenceOnly: boolean; sha256: string | null; byteSize: number | null; mimeType: string | null;
@@ -400,18 +406,8 @@ function utf8Checked(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Arra
 }
 /** Pass stored bytes through, erroring the stream if they differ from the recorded digest or size. */
 function verified(body: ReadableStream<Uint8Array>, sha256: string, bytes: number): ReadableStream<Uint8Array> {
-  const hash = createHash('sha256');
-  let seen = 0;
-  const corrupt = () => new AuthorityError('PROVIDER_UNAVAILABLE', 'Original bytes failed verification', undefined, false);
-  return body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      seen += chunk.byteLength;
-      if (seen > bytes) throw corrupt();
-      hash.update(chunk);
-      controller.enqueue(chunk);
-    },
-    flush() { if (seen !== bytes || hash.digest('hex') !== sha256) throw corrupt(); }
-  }));
+  return checkedBody(body, { bytes, sha256 },
+    () => new AuthorityError('PROVIDER_UNAVAILABLE', 'Original bytes failed verification', undefined, false));
 }
 const failureCodes: Record<BlobWriteError['reason'], string> = {
   length: 'length_mismatch', digest: 'digest_mismatch', content: 'content_rejected',
@@ -1447,6 +1443,24 @@ async function eraseOriginal(cell: SourceCell, ids: readonly string[], storeUnti
 }
 const keyPrefixes = (spaceId: string) => [`originals/${spaceSegment(spaceId)}/`, `staging/${spaceSegment(spaceId)}/`];
 
+/** An interrupted or nonempty listing cannot prove the space empty. Propagate store errors for retry. */
+async function removeSpacePage(blobs: ReconcilerCell['originals'], spaceId: string, spacesStop: number) {
+  let found = false;
+  for (const prefix of keyPrefixes(spaceId)) {
+    if (monotonicNow() >= spacesStop) return { found, finished: false };
+    // Reserve the last tenth for the progress or retry update.
+    const page = await within(spacesStop, () => blobs.listPrefix(prefix, 100));
+    if (page.cursor && !page.keys.length) return { found, finished: false };
+    for (const key of page.keys) {
+      if (!startsWith(key, prefix)) throw new Error('Unexpected key in originals listing');
+      found = true;
+      if (monotonicNow() >= spacesStop) break;
+      await within(spacesStop, () => blobs.delete(key));
+    }
+  }
+  return { found, finished: true };
+}
+
 const SWEEP_CURSOR = 'reconcile/sweep-cursor';
 /**
  * Read the stored sweep cursor through a reader the sweep owns, each read
@@ -1470,6 +1484,16 @@ async function readCursor(body: ReadableStream<Uint8Array>, until: number): Prom
     try { reader.releaseLock(); } catch { /* keep the read's own error */ }
   }
 }
+/**
+ * The page cursor and the last key examined in that page. A position in any other form, such as the plain key
+ * an earlier version stored, starts the pass over.
+ */
+function sweepPosition(checkpoint: string): [cursor: string, after: string] {
+  let position: unknown;
+  try { position = checkpoint ? parseJson(checkpoint) : undefined; } catch { /* not a position */ }
+  return isArray(position) && position.length === 2 && typeof position[0] === 'string' && typeof position[1] === 'string'
+    ? [position[0], position[1]] : ['', ''];
+}
 /** The attempt a stored key belongs to: its space and staging key, and whether it is the original. */
 function storedAttempt(key: string): { spaceId: string; stagingKey: string; original: boolean } | null {
   const parts = key.split('/');
@@ -1489,7 +1513,7 @@ function storedAttempt(key: string): { spaceId: string; stagingKey: string; orig
  * `sweep` then finds bytes that landed after their attempt was settled.
  */
 export class SourceUploadReconciler {
-  constructor(private readonly cell: SourceCell, private readonly graceSeconds = sourceBounds.reconcileGraceSeconds) {
+  constructor(private readonly cell: ReconcilerCell, private readonly graceSeconds = sourceBounds.reconcileGraceSeconds) {
     if (!isSafeInteger(graceSeconds) || graceSeconds < 0) throw new RangeError('Invalid reconciliation grace');
   }
 
@@ -1627,20 +1651,8 @@ export class SourceUploadReconciler {
     for (const row of spaces) {
       if (monotonicNow() >= spacesStop) break;
       const spaceId = String(row.space_id);
-      let found = false;
-      let finished = true;
       try {
-        for (const prefix of keyPrefixes(spaceId)) {
-          if (monotonicNow() >= spacesStop) { finished = false; break; }
-          // Store calls end by `spacesStop`, so the tenth after it records this space's progress or retry turn.
-          const page = await within(spacesStop, () => this.cell.originals.list(prefix, 100));
-          for (const key of page.keys) {
-            if (!startsWith(key, prefix)) break;
-            found = true;
-            if (monotonicNow() >= spacesStop) break;
-            await within(spacesStop, () => this.cell.originals.delete(key));
-          }
-        }
+        const { found, finished } = await removeSpacePage(this.cell.originals, spaceId, spacesStop);
         // Only a listing that found nothing, after the space's writers ended, records completion against the request it
         // saw, and only if the sweep found none of the space's keys since that request was read.
         const complete = finished && !found && row.settled === true;
@@ -1681,8 +1693,19 @@ export class SourceUploadReconciler {
     const until = monotonicNow() + budgetMs;
     const blobs = this.cell.originals;
     const stored = await within(until, () => blobs.get(SWEEP_CURSOR), late => void late?.body.cancel().catch(() => {}));
-    const cursor = stored ? await readCursor(stored.body, until) : '';
-    const page = await within(until, () => blobs.list(cursor, limit));
+    const checkpoint = stored ? await readCursor(stored.body, until) : '';
+    // R2 cursors are opaque. If the delete budget cut a page short, resume
+    // inside the same page by key, since deleted keys can shift its indices.
+    let [cursor, after] = sweepPosition(checkpoint);
+    let refused = false;
+    const page = await within(until, () => blobs.listPrefix('', limit, cursor || undefined)).catch((error: unknown) => {
+      // R2 answers 10023 to a cursor it cannot read. Every other failure says nothing about the cursor, so it stays.
+      if (!cursor || !/\(10023\)|cursor is not valid/.test(String(error))) throw error;
+      refused = true;
+      cursor = after = '';
+      return within(until, () => blobs.listPrefix('', limit));
+    });
+    if (after) page.keys = page.keys.filter(key => Buffer.compare(Buffer.from(key), Buffer.from(after)) > 0);
     const owners = page.keys.map(storedAttempt);
     const known = owners.flatMap((owner, index) => owner ? [{ ...owner, index }] : []);
     // A deleted source's original and every key of an erased space are final too, so they go as well. Finding
@@ -1720,8 +1743,10 @@ export class SourceUploadReconciler {
       examined++;
     }
     // A finished pass starts over; a failed delete is retried on the next pass.
-    const next = page.done && examined === page.keys.length ? '' : page.keys[examined - 1] ?? cursor;
-    if (next !== cursor) {
+    let next = refused ? '' : checkpoint;
+    if (examined === page.keys.length) next = page.cursor ? serialized([page.cursor, '']) : '';
+    else if (examined) next = serialized([cursor, page.keys[examined - 1]]);
+    if (next !== checkpoint) {
       const bytes = Buffer.from(next, 'utf8');
       await within(until, () => blobs.put(SWEEP_CURSOR, bytes, { bytes: bytes.byteLength, contentType: 'text/plain' }))
         .catch((error: unknown) => { errors.push(error); });

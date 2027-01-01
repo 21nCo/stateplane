@@ -186,6 +186,9 @@ const scenarios: Array<Omit<ConformanceScenario, 'definition'>> = [
       const second = await put(f, 'second', { label: 'second' });
       for (const limit of [10, 1])
         assert.deepEqual((await poll(f, page.nextCursor, limit)).events.map(event => event.recordId), [second.ref.id]);
+      const unread = await poll(f, undefined, 1);
+      assert.deepEqual(unread.events.map(event => event.recordId), [first.ref.id]);
+      assert.deepEqual((await poll(f, unread.nextCursor!, 1)).events.map(event => event.recordId), [second.ref.id]);
       await assert.rejects(poll(f, 'made-up'), { code: 'CURSOR_INVALID' });
     }
   }

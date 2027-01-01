@@ -10,36 +10,16 @@ import { memoryAdapter } from '@superfunctions/db/testing';
 import { createAuthFn, createUser, issueSession } from '@authfn/core';
 import { AuthFnAgentKeys, AuthFnIdentityVerifier } from '../../packages/auth/dist/index.js';
 import { PostgresClaims, PostgresSources, PostgresSpaces, claimBounds, postgresServices } from '../../packages/postgres/dist/index.js';
-import { R2BlobStore } from '../../packages/storage/dist/index.js';
+import { MemoryBlobStore } from '../../packages/storage/dist/index.js';
+import { localDatabaseUrl } from '../../scripts/local-db-url.mjs';
 
 const password = process.env.DATABASE_URL ? null : (await readFile(new URL('../../.data/local-db-password', import.meta.url), 'utf8')).trim();
-const url = process.env.DATABASE_URL ?? `postgres://stateplane:${encodeURIComponent(password)}@127.0.0.1:${process.env.STATEPLANE_LOCAL_DB_PORT ?? '55432'}/stateplane`;
+const url = process.env.DATABASE_URL ?? localDatabaseUrl(password);
 const pool = new pg.Pool({ connectionString: url, max: 8 });
 const root = fileURLToPath(new URL('../..', import.meta.url));
 test.after(() => pool.end());
 const sha = value => createHash('sha256').update(value).digest('hex');
 
-/** Just enough of an R2 binding for text ingestion: atomic put with its checksum, head and get. */
-class MemoryR2 {
-  objects = new Map();
-  async put(key, body, options = {}) {
-    const chunks = [];
-    const reader = body.getReader();
-    for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(Buffer.from(value)); }
-    const bytes = Buffer.concat(chunks);
-    if (options.sha256 !== undefined && options.sha256 !== sha(bytes)) throw new Error('put: checksum mismatch');
-    this.objects.set(key, { bytes, sha256: options.sha256 });
-    return this.meta(key);
-  }
-  meta(key) {
-    const object = this.objects.get(key);
-    return object ? { size: object.bytes.length, checksums: object.sha256 ? { sha256: new Uint8Array(Buffer.from(object.sha256, 'hex')).buffer } : {} } : null;
-  }
-  async head(key) { return this.meta(key); }
-  async get(key) { const meta = this.meta(key); return meta && { ...meta, body: new Blob([this.objects.get(key).bytes]).stream() }; }
-  async delete(key) { this.objects.delete(key); }
-  async list() { return { objects: [], truncated: false }; }
-}
 const rejects = (promise, code, message) => assert.rejects(promise, error => {
   assert.equal(error.code, code, `${message ?? ''}: ${error.code} ${error.message}`);
   return true;
@@ -86,7 +66,7 @@ async function fixture() {
       grants.map(([collectionId, capabilities]) => ({ collectionId, capabilities, ...(expiresAt?.[collectionId] ? { expiresAt: expiresAt[collectionId] } : {}) })));
     return Object.assign(await verify(key.secret), { keyId: key.id });
   };
-  const sources = new PostgresSources(spaces, new Map([['cell-a', { pool, originals: new R2BlobStore(new MemoryR2()) }]]));
+  const sources = new PostgresSources(spaces, new Map([['cell-a', { pool, originals: new MemoryBlobStore() }]]));
   const source = async collectionId => {
     const created = await sources.ingestText(owner, spaceId, collectionId, { idempotencyKey: `src-${collectionId}`,
       text: `The ${collectionId} report says the bridge opened in 1932.` });

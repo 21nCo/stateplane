@@ -1,3 +1,4 @@
+import { MemoryBlobStore } from '@stateplane/storage';
 import { describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({ closed: 0, connected: 0, failClose: false, denyGrants: false, denyCatalog: false, ownsObject: false, denyVector: false, wrongIdentity: false }));
@@ -88,7 +89,7 @@ function batch(bodies: unknown[]) {
   return { settled, value: { messages } as never };
 }
 const jobsEnv = (sendBatch = vi.fn(async () => ({}))) => ({ AUTHORITY: { connectionString: 'postgres://example/cell' },
-  PROJECTION_JOBS: { sendBatch }, ORIGINALS: { head: vi.fn() }, STATEPLANE_ORIGIN_CONNECTION_LIMIT: '5' }) as never;
+  PROJECTION_JOBS: { sendBatch }, ORIGINALS: new MemoryBlobStore().adapter, STATEPLANE_ORIGIN_CONNECTION_LIMIT: '5' }) as never;
 
 describe('cell jobs Worker', () => {
   it('fails closed without its authority binding so Cloudflare redelivers the batch', async () => {

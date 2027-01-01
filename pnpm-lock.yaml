@@ -66,8 +66,8 @@ importers:
         specifier: 0.0.1
         version: 0.0.1
       '@superfunctions/storage-r2':
-        specifier: 0.2.0
-        version: 0.2.0
+        specifier: 0.5.0
+        version: 0.5.0
       '@types/node':
         specifier: 22.20.1
         version: 22.20.1
@@ -174,6 +174,9 @@ importers:
 
   packages/application:
     dependencies:
+      '@filefn/server':
+        specifier: 0.10.0
+        version: 0.10.0(drizzle-orm@0.45.3(@cloudflare/workers-types@5.20260918.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.11(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(yaml@2.8.3)))
       '@stateplane/contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -266,9 +269,15 @@ importers:
       '@stateplane/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@superfunctions/storage-r2':
+        specifier: 0.5.0
+        version: 0.5.0
 
   packages/testing:
     dependencies:
+      '@stateplane/application':
+        specifier: workspace:*
+        version: link:../application
       '@stateplane/contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -292,6 +301,7 @@ packages:
 
   '@authfn/core@0.1.1':
     resolution: {integrity: sha512-xWl7a2n9nmIQ6vpXyLqNp2nPVvYr1xza12xz3W/+q3HeLMi4dab5XNuv+ERJpQ0oQO0j8EPy6qbAP5mqgr+Pfw==}
+    deprecated: Stale copy. AuthFn's core is published as authfn; install authfn.
 
   '@authfn/multi-region@0.1.2':
     resolution: {integrity: sha512-L9RIQffZWjRsGEMp104lPiMY0Hes5CRWljklpXYmNsZG/aHLMQb60qLyaQkUY1HbaKuL7zEdSUBc2tuptxowKw==}
@@ -675,6 +685,9 @@ packages:
   '@eslint/plugin-kit@0.7.3':
     resolution: {integrity: sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
+
+  '@filefn/server@0.10.0':
+    resolution: {integrity: sha512-/WoqMECv4NjDPXyt+eDZIShYKuBSX9NCZ7Uhqtw7dhuRMOOr/92MgF1g9AY1jLmY1RVYzssMTsVIVr7hN4EG6w==}
 
   '@hono/node-server@1.19.17':
     resolution: {integrity: sha512-dSneS5qhiauZWGDCeK4o695Xd9nUNjviSZCMQrj10eetr8Uln1ucn6bbphOM6UynAMMtNIzZNSpL9vnASJwrPQ==}
@@ -1132,8 +1145,26 @@ packages:
       mongodb:
         optional: true
 
+  '@superfunctions/db@0.6.2':
+    resolution: {integrity: sha512-U/ZDRnajRu/DUMK/xDTTo3piBpd37xYfr607CjwCFVejGeMhURTsDTICN7iF/NJfT5IqcFNq5Vb/CWWKuVoErg==}
+    peerDependencies:
+      '@prisma/client': '>=6.0.0'
+      drizzle-orm: '>=0.35.0'
+      kysely: '>=0.28.0'
+      vitest: ^3.2.4 || ^4.0.0
+    peerDependenciesMeta:
+      '@prisma/client':
+        optional: true
+      kysely:
+        optional: true
+      vitest:
+        optional: true
+
   '@superfunctions/delivery@0.1.0':
     resolution: {integrity: sha512-ZszY8CArsOgl36eWLHUPMT12o3Q9gaOoFK70vG8cqXqt3GIxPG+YJNRu9hA3Eq8e0hVjbVSqrD0zXGxtTo0wLA==}
+
+  '@superfunctions/files@0.1.1':
+    resolution: {integrity: sha512-gVQCP/v/Mf0V4SaTdJ7ZVUuBEZ1hpiKdHyGvq3KyiqRXEktH/N2jrp+xYjrvmkW418uBpbMhWvtbJ7RMSHiuaw==}
 
   '@superfunctions/http-openapi@0.0.1':
     resolution: {integrity: sha512-Pva4r5vXy1h1a/shdsn9vzU4pfJpPwk9cNNXtM2OEbmDboTsaQ1ZGmrROYn/L6OE7eHidVETcRoWHFAp4TbMDw==}
@@ -1149,6 +1180,14 @@ packages:
 
   '@superfunctions/http@0.3.0':
     resolution: {integrity: sha512-G1JFyzfWGpAgTlnfDVMMJ8tT/g207WN5CyfhQL2kOwaBWlYOkF+qUkQ2zS2mB1N5/IhDpQ8Qdf5e0Ot+ssIJmg==}
+
+  '@superfunctions/middleware@0.4.1':
+    resolution: {integrity: sha512-OZ7c9q1KJFGCVNfqkRAkdSMsLAMKQaZHulS+2Edo/bCeinif9tDwk/is979+HB1vw0ihoYQ/dNOCi0Xa9PXvFg==}
+    peerDependencies:
+      '@superfunctions/db': ^0.2.0 || ^0.3.0 || ^0.4.0 || ^0.5.0 || ^0.6.0
+    peerDependenciesMeta:
+      '@superfunctions/db':
+        optional: true
 
   '@superfunctions/oauth-core@0.0.1':
     resolution: {integrity: sha512-rInZ3CdZ5oGmV5FuZ/lqJm6SPj8nSRW+qqKq1PWgTOtd0mLCQzQBAiDxhRnfofetQjCHA/8KKTCbjYz0B2sPTA==}
@@ -1175,11 +1214,14 @@ packages:
   '@superfunctions/observability@0.0.1':
     resolution: {integrity: sha512-T6yc+Sfo5R9EzeM183I2Dhd/qhh/fHE1OiJFssGdqalvLiOe08c457v1QGrrDKIlxQC4mrm7ZsKiVDRfqtSj5Q==}
 
-  '@superfunctions/storage-r2@0.2.0':
-    resolution: {integrity: sha512-zZyE0UkbuCYrtVRqAQjCV2MjrXheqrPrSSJ9jOnL2O5HmSqg4wAvh+voGFwk8vg9a2P6owNCIgYwUAx0z3urMg==}
+  '@superfunctions/observability@0.0.4':
+    resolution: {integrity: sha512-cGC+3Uil4ckLQljB2MJQ0Bp4PA5fRuZ+LZM1nVw7WX+BXmNqxj4I9e4nFn6cyrUN9pQ7wrktHmBGRDizD3ubqA==}
 
-  '@superfunctions/storage@0.2.0':
-    resolution: {integrity: sha512-mfR7VOx6+IDiiFXu+KKPLF7mIKZJY1yvxisAdZl8SQgSwg0InH9NJXHr0r2xbbcBx8I+wkO+mPxtqnokg4ZgaQ==}
+  '@superfunctions/storage-r2@0.5.0':
+    resolution: {integrity: sha512-0EgaPAg7jssJUz0hTEO0x9EX4cwkLxRykX8YCz/tslbs3GUok/Tb8pAmRN6ERo4PqnCZRUX47uypBcPTBLR0LQ==}
+
+  '@superfunctions/storage@0.3.0':
+    resolution: {integrity: sha512-UTl1HtO5DvMNq0TZZTjLtyvqGWjiQbGWdlIFDfUXwapJS50Z7MH8Em8pPQmI8v8mOXlWCY9fwjQEyKjy9yg4RQ==}
 
   '@sveltejs/acorn-typescript@1.0.13':
     resolution: {integrity: sha512-wgKggnhZVL9Bfx1OaKKTrYY9BFRk6C8UAkQNUcIv1+llzYrIqy+RZm5HPKzn0NpEBvTVhTqB4kQyllZywsRBRQ==}
@@ -3210,6 +3252,20 @@ snapshots:
       '@eslint/core': 1.2.1
       levn: 0.4.1
 
+  '@filefn/server@0.10.0(drizzle-orm@0.45.3(@cloudflare/workers-types@5.20260918.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.11(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(yaml@2.8.3)))':
+    dependencies:
+      '@superfunctions/db': 0.6.2(drizzle-orm@0.45.3(@cloudflare/workers-types@5.20260918.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.11(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(yaml@2.8.3)))
+      '@superfunctions/files': 0.1.1
+      '@superfunctions/http': 0.2.0
+      '@superfunctions/middleware': 0.4.1(@superfunctions/db@0.6.2(drizzle-orm@0.45.3(@cloudflare/workers-types@5.20260918.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.11(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(yaml@2.8.3))))
+      '@superfunctions/observability': 0.0.4
+      '@superfunctions/storage': 0.3.0
+    transitivePeerDependencies:
+      - '@prisma/client'
+      - drizzle-orm
+      - kysely
+      - vitest
+
   '@hono/node-server@1.19.17(hono@4.13.9)':
     dependencies:
       hono: 4.13.9
@@ -3583,7 +3639,18 @@ snapshots:
       '@superfunctions/observability': 0.0.1
       drizzle-orm: 0.45.3(@cloudflare/workers-types@5.20260918.1)(@types/pg@8.20.0)(pg@8.22.0)
 
+  '@superfunctions/db@0.6.2(drizzle-orm@0.45.3(@cloudflare/workers-types@5.20260918.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.11(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(yaml@2.8.3)))':
+    dependencies:
+      '@aws-sdk/client-dynamodb': 3.1140.0
+      '@aws-sdk/lib-dynamodb': 3.1140.0(@aws-sdk/client-dynamodb@3.1140.0)
+      '@superfunctions/observability': 0.0.4
+      drizzle-orm: 0.45.3(@cloudflare/workers-types@5.20260918.1)(@types/pg@8.20.0)(pg@8.22.0)
+    optionalDependencies:
+      vitest: 4.1.11(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(yaml@2.8.3))
+
   '@superfunctions/delivery@0.1.0': {}
+
+  '@superfunctions/files@0.1.1': {}
 
   '@superfunctions/http-openapi@0.0.1':
     dependencies:
@@ -3602,6 +3669,12 @@ snapshots:
   '@superfunctions/http@0.3.0':
     dependencies:
       '@superfunctions/observability': 0.0.1
+
+  '@superfunctions/middleware@0.4.1(@superfunctions/db@0.6.2(drizzle-orm@0.45.3(@cloudflare/workers-types@5.20260918.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.11(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(yaml@2.8.3))))':
+    dependencies:
+      '@superfunctions/observability': 0.0.4
+    optionalDependencies:
+      '@superfunctions/db': 0.6.2(drizzle-orm@0.45.3(@cloudflare/workers-types@5.20260918.1)(@types/pg@8.20.0)(pg@8.22.0))(vitest@4.1.11(@types/node@22.20.1)(vite@8.1.5(@types/node@22.20.1)(esbuild@0.28.1)(jiti@2.7.0)(yaml@2.8.3)))
 
   '@superfunctions/oauth-core@0.0.1(drizzle-orm@0.45.3(@cloudflare/workers-types@5.20260918.1)(@types/pg@8.20.0)(pg@8.22.0))':
     dependencies:
@@ -3670,17 +3743,17 @@ snapshots:
 
   '@superfunctions/observability@0.0.1': {}
 
-  '@superfunctions/storage-r2@0.2.0':
-    dependencies:
-      '@aws-sdk/client-s3': 3.1140.0
-      '@aws-sdk/s3-request-presigner': 3.1140.0
-      '@superfunctions/storage': 0.2.0
+  '@superfunctions/observability@0.0.4': {}
 
-  '@superfunctions/storage@0.2.0':
+  '@superfunctions/storage-r2@0.5.0':
+    dependencies:
+      '@superfunctions/storage': 0.3.0
+
+  '@superfunctions/storage@0.3.0':
     dependencies:
       '@aws-sdk/client-s3': 3.1140.0
       '@aws-sdk/s3-request-presigner': 3.1140.0
-      '@superfunctions/observability': 0.0.1
+      '@superfunctions/observability': 0.0.4
 
   '@sveltejs/acorn-typescript@1.0.13(acorn@8.18.0)':
     dependencies:

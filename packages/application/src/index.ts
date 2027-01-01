@@ -10,3 +10,16 @@ export * from './analysis.js';
 export type { SourceContent, StateplaneServices } from './services.js';
 export * from './blobs.js';
 export * from './extraction.js';
+export type {
+  AnalysisServices, ByteRange, CliMountOptions, HostIdentity, HostServices, HttpMountOptions, Job, JobPort, LedgerServices,
+  RateClass, RequestContext, RequestLimits, RequestObservation
+} from './host.js';
+export type { BlobBody as RangedBlobBody, BlobStore as RangedBlobStore } from './host.js';
+export * from './drive/types.js';
+export * from './drive/port.js';
+export * from './drive/service.js';
+export * from './drive/names.js';
+export * from './drive/deps.js';
+export * from './drive/mutation.js';
+export * from './drive/services.js';
+export { createManifestWriter } from './drive/manifest.js';

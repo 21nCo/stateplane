@@ -69,7 +69,7 @@
     "@stateplane/workers": "workspace:*",
     "@superfunctions/db": "0.2.1",
     "@superfunctions/observability": "0.0.1",
-    "@superfunctions/storage-r2": "0.2.0",
+    "@superfunctions/storage-r2": "0.5.0",
     "@types/node": "22.20.1",
     "@types/pg": "8.20.0",
     "ajv": "8.20.0",

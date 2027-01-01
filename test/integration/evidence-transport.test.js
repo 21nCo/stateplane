@@ -15,45 +15,24 @@ import { createAuthFn, createUser, issueSession } from '@authfn/core';
 import { McpFnTestClient, authenticatedHttpTarget } from '@mcpfn/testing';
 import { AuthFnAgentKeys, AuthFnIdentityVerifier } from '../../packages/auth/dist/index.js';
 import { PostgresSpaces, postgresServices } from '../../packages/postgres/dist/index.js';
-import { R2BlobStore } from '../../packages/storage/dist/index.js';
+import { MemoryBlobStore } from '../../packages/storage/dist/index.js';
 import { createHttpHandler } from '../../packages/api/dist/index.js';
 import { createMcpHandler } from '../../packages/mcp/dist/index.js';
+import { localDatabaseUrl } from '../../scripts/local-db-url.mjs';
 
 const password = process.env.DATABASE_URL ? null : (await readFile(new URL('../../.data/local-db-password', import.meta.url), 'utf8')).trim();
-const url = process.env.DATABASE_URL ?? `postgres://stateplane:${encodeURIComponent(password)}@127.0.0.1:${process.env.STATEPLANE_LOCAL_DB_PORT ?? '55432'}/stateplane`;
+const url = process.env.DATABASE_URL ?? localDatabaseUrl(password);
 const pool = new pg.Pool({ connectionString: url, max: 8 });
 test.after(() => pool.end());
 const sha = value => createHash('sha256').update(value).digest('hex');
 
-/** An in-memory R2 bucket with the binding's atomic put, sha256 check and checksum. */
-class MemoryR2 {
-  objects = new Map();
-  async put(key, body, options = {}) {
-    const bytes = Buffer.from(await new Response(body).arrayBuffer());
-    if (options.sha256 !== undefined && options.sha256 !== sha(bytes)) throw new Error('put: checksum mismatch');
-    this.objects.set(key, { bytes, sha256: options.sha256 });
-    return this.meta(key);
-  }
-  meta(key) {
-    const object = this.objects.get(key);
-    return object ? { size: object.bytes.length, checksums: object.sha256 ? { sha256: new Uint8Array(Buffer.from(object.sha256, 'hex')).buffer } : {} } : null;
-  }
-  async head(key) { return this.meta(key); }
-  async get(key) { const meta = this.meta(key); return meta && { ...meta, body: new Blob([this.objects.get(key).bytes]).stream() }; }
-  async delete(key) { this.objects.delete(key); }
-  async list({ startAfter = '', limit = 1000 } = {}) {
-    const after = [...this.objects.keys()].sort().filter(key => key > startAfter);
-    return { objects: after.slice(0, limit).map(key => ({ key })), truncated: after.length > limit };
-  }
-}
-
 const config = { database: memoryAdapter(), namespace: `sta37-${randomUUID()}`, plugins: [] };
 createAuthFn(config);
 const identity = new AuthFnIdentityVerifier(config);
-const r2 = new MemoryR2();
+const r2 = new MemoryBlobStore();
 const spaces = new PostgresSpaces(pool, new Map([['cell-a', { pool, storageTargetId: 'target-a' }]]), 'cell-a',
   new AuthFnAgentKeys(config), identity, randomBytes(32));
-const services = postgresServices(spaces, new Map([['cell-a', { pool, cursorSecret: randomBytes(32), originals: new R2BlobStore(r2) }]]), 3600);
+const services = postgresServices(spaces, new Map([['cell-a', { pool, cursorSecret: randomBytes(32), originals: r2 }]]), 3600);
 const http = createHttpHandler({ services, identity });
 
 // Every JSON view is checked against the published OpenAPI schema of its operation.
@@ -234,12 +213,12 @@ test('upload, extraction, claim review, linking and deletion over HTTP, CLI and 
   // Delete the link over HTTP, then the source over the CLI: its bytes go, its metadata and citing claims stay.
   const unlinked = conforms('LinkDeletion', (await api(writer, 'DELETE', `${alpha}/links/${link.linkId}`)).body);
   assert.deepEqual([unlinked.deleted, unlinked.erasure], [true, { originalBytes: 'none', metadata: 'retained', backups: 'retained' }]);
-  const objectKey = [...r2.objects.keys()].find(item => item.startsWith('originals/'));
+  const objectKey = (await r2.list('', 1000)).keys.find(item => item.startsWith('originals/'));
   assert.ok(objectKey);
   const deleted = conforms('SourceDeletion', await writerCli(['sources', 'delete', '--collection', 'alpha', '--id', source.sourceId]));
   assert.ok(['pending', 'removed'].includes(deleted.erasure.originalBytes));
   assert.deepEqual([deleted.erasure.metadata, deleted.erasure.backups], ['retained', 'retained']);
-  assert.equal(r2.objects.has(objectKey), false, 'the original bytes are removed after the deletion commits');
+  assert.equal(await r2.head(objectKey), null, 'the original bytes are removed after the deletion commits');
   assert.equal(code(await api(writer, 'GET', `${sourcePath}/content`)), 'NOT_FOUND');
   assert.equal(code(await writerMcp('sources_extraction', { collectionId: 'alpha', sourceId: source.sourceId })), 'NOT_FOUND');
   assert.equal(conforms('SourceDeletion', (await api(writer, 'DELETE', sourcePath)).body).replayed, true);

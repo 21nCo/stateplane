@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@stateplane/application": "workspace:*",
-    "@stateplane/contracts": "workspace:*"
+    "@stateplane/contracts": "workspace:*",
+    "@superfunctions/storage-r2": "0.5.0"
   }
 }

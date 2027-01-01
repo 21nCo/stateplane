@@ -42,15 +42,17 @@ export interface EngineTx {
    * Run one whole engine mutation. Queue it behind the earlier ones of this transaction, so no two
    * interleave. A rejection, with any reason or none, makes the transaction rollback-only even if the
    * callback catches it, and the mutations queued behind it fail with the same error. Settle the queue
-   * before commit. Once the callback has returned or thrown, admit nothing more and reject every other
+   * before commit and before rollback, and pass on the error of a callback that throws. Once the callback has returned or thrown, admit nothing more and reject every other
    * call on its handle. Only mutations admitted before go on, through the handle passed to them here.
+   * That handle admits no mutation, because the inner one would wait for the outer one for ever.
+   * A mutation asked for on the ended handle while admitted ones still finish also undoes the transaction.
    */
   mutation<T>(run: (tx: EngineTx) => Promise<T>): Promise<T>;
   /** Revalidate all accumulated fences, including time-based expiry. Commit always repeats this check. */
   recheck(): Promise<void>;
   /** Owner session only. Replace the complete validated grant or revoke, CAS policy, bump and audit atomically. */
   mutateGrant(change: GrantChange): Promise<{ policyVersion: number }>;
-  /** Current definition and readiness under a discovery or internal write grant. Reject Drive collections. */
+  /** Current definition and readiness under a discovery or internal write grant, for the confirmed owner under any. Reject Drive collections. */
   collection(ref: CollectionRef): Promise<CollectionVersion>;
   /** Discovery filters before limiting. Return only collections visible under current v1 discovery grants. */
   collections(limit: number, after?: string): Promise<CollectionVersion[]>;
@@ -63,7 +65,8 @@ export interface EngineTx {
   /** Live records:read lookup. A records:write grant never opens it, also not during a mutation. */
   record(ref: RecordRef): Promise<RecordState | null>;
   /** For the engine's own validation only: lock the live record that a mutation is about to change, under
-   * records:write and after a fresh receipt. Never hand the result to the caller. */
+   * records:write and after a fresh receipt for anything but a create. One receipt opens one record, and
+   * only that one may then change. Never hand the result to the caller. */
   preimage(ref: RecordRef): Promise<RecordState | null>;
   /** Live records:read lookup. Generated IDs are exact, external text is normalized, never fall back across modes. */
   byKey(key: ScopedKey): Promise<RecordState | null>;

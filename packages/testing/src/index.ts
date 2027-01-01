@@ -4,3 +4,4 @@ export * from './scenarios/all.js';
 export * from './conformance.js';
 export * from './memory-store.js';
 export * from './scenarios/records.js';
+export * from './memory-drive.js';
