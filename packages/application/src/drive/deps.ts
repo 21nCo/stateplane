@@ -1,4 +1,4 @@
-import { driveBounds } from '@stateplane/contracts';
+import { driveBounds, grepBounds } from '@stateplane/contracts';
 import type { DriveReceipt, VerifiedCredential } from '@stateplane/contracts';
 import type { BlobStore } from '../host.js';
 import type { DriveAccess, DriveAdmission, DriveScope } from './types.js';
@@ -33,6 +33,7 @@ export const defaultDriveBounds = Object.freeze({
   scratchBytes: 1_048_576, scratchTtlMs: 600_000
 });
 export type DriveBounds = Readonly<Record<keyof typeof defaultDriveBounds, number>>;
+export type DriveGrepBounds = Readonly<Record<keyof typeof grepBounds, number>>;
 
 export interface DriveDeps {
   readonly store: DriveStore;
@@ -44,6 +45,7 @@ export interface DriveDeps {
   readonly token: () => string;
   readonly hooks: DriveHooks;
   readonly bounds: DriveBounds;
+  readonly grepBounds: DriveGrepBounds;
   readonly deadline?: number;
   readonly signal?: AbortSignal;
   readonly verification?: {
@@ -56,6 +58,7 @@ export type DriveOptions = Pick<DriveDeps, 'blobs' | 'multipart'> &
     store: DriveStore;
     cursors?: DriveCursors;
     bounds?: Partial<DriveBounds>;
+    grepBounds?: Partial<DriveGrepBounds>;
   };
 
 export function driveScope(deps: DriveDeps, credential: VerifiedCredential, spaceId: string,

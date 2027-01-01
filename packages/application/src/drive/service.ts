@@ -1,5 +1,5 @@
 import type {
-  DriveChanges, DriveNode, DriveReceipt, DriveRoot, DriveVersion,
+  DriveChanges, DriveNode, DriveReceipt, DriveRoot, DriveVersion, GrepRequest, GrepResult,
   NodeRef, Page, Parent, UploadTarget, VerifiedCredential
 } from '@stateplane/contracts';
 import type { AuthorizedContent, DriveLocks, DriveScratch, DriveUploads, ReadOptions, VerifiedBlobRef } from './types.js';
@@ -49,6 +49,8 @@ export interface DriveServices {
   versions(a: VerifiedCredential, s: string, n: NodeRef, cursor?: string): Promise<Page<DriveVersion>>;
   /** Return an authenticated resume cursor on every poll, including empty pages. */
   changes(a: VerifiedCredential, s: string, c: string, cursor?: string): Promise<DriveChanges>;
+  /** Scan authorized verified content under grepBounds. Regex must be linear-time and Worker compatible. */
+  grep(a: VerifiedCredential, s: string, input: GrepRequest): Promise<GrepResult>;
   readonly driveUploads: DriveUploads;
   readonly driveLocks: DriveLocks;
   readonly scratch: DriveScratch;
