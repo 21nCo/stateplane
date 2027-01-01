@@ -27,8 +27,9 @@ import type {
  * the callback is private. No provider streams or other external effects here.
  */
 export interface DriveStore {
-  /** Jobs only. Fence expired sessions across actors before returning private cleanup work.
-   * A failed cleanup stays eligible. Actor-scoped stores reject this operation. */
+  /** Jobs only. Fence expired sessions across actors before returning private cleanup work. Every other ended session
+   * (verified, failed, aborted) is due as well, a minute after its last change. Only cleaned() records the end, in
+   * cleanedAt, so a failed cleanup stays eligible. Sessions of another placement have their bytes elsewhere: skip them. Actor-scoped stores reject this operation. */
   expireUploads(limit: number, deadline: number): Promise<ExpiredUpload[]>;
   /** Jobs only. Uploads pending for at least pendingMs, across actors and placements, with an ID after the given one and
    * in byte order of the ID. Actor-scoped stores reject this operation. */
@@ -47,6 +48,7 @@ export interface StalledUpload {
 export interface ExpiredUpload {
   stagingKey: string;
   providerUploadId: string | null;
+  /** Call it only after the provider confirmed the abort and the deletion of the staging object. */
   cleaned(): Promise<void>;
 }
 
@@ -166,7 +168,7 @@ export interface DriveTx extends JobPort {
   /** Register only independently verified immutable content. Deduplicate within one space. */
   saveBlob(blob: DriveBlob): Promise<void>;
   /** Fence collection against new refs. Check versions, staging, manifests, scratch,
-   * backup and export pins before reserving cleanup. Never use the original-source sweeper. */
+   * backup and export pins before reserving cleanup. The staging of a cleaned session no longer counts. Never use the original-source sweeper. */
   referenced(objectKey: string): Promise<boolean>;
   manifest(sha256: string): Promise<ChunkManifest | null>;
   /** Immutable side object bound to the verified blob and digest. Include the final short chunk. */

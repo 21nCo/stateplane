@@ -233,7 +233,7 @@ export function createDriveUploads(deps: DriveDeps): DriveUploads {
         const session: UploadSession = { sessionId, collectionId, target, bytes, sha256, mimeType, partBytes,
           partCount, lockDigest, idempotencyKey, requestDigest, principalId: tx.scope.principalId,
           credentialId: tx.scope.credential.credentialId, placementGeneration: tx.scope.placementGeneration,
-          policyVersion: tx.scope.policyVersion, state: 'opening', fence: 1, attempts: 0, failureCode: null,
+          policyVersion: tx.scope.policyVersion, state: 'opening', fence: 1, attempts: 0, failureCode: null, cleanedAt: null,
           result: null, providerUploadId: null, updatedAt: iso(now), expiresAt: iso(now + bounds.uploadTtlMs),
           stagingKey: 'drive/' + encodeURIComponent(spaceId) + '/staging/' + encodeURIComponent(sessionId) };
         await tx.saveSession(session, null);

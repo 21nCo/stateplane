@@ -79,6 +79,8 @@ export interface UploadSession extends Omit<UploadStatus, 'parts'> {
   stagingKey: string; providerUploadId: string | null; fence: number;
   idempotencyKey: string; requestDigest: string; lockDigest: string | null;
   attempts: number; failureCode: string | null; updatedAt: string;
+  /** When the provider confirmed that nothing of the staging is left. An ended session with null is still to be cleaned. */
+  cleanedAt: string | null;
 }
 export interface StoredPart extends UploadPart {
   sessionId: string; actualSha256: string | null; etag: string | null;

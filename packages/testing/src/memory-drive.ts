@@ -110,19 +110,20 @@ export function createMemoryDriveStore(options: MemoryDriveOptions): MemoryDrive
       return exclusive(async () => {
         const time = now();
         if (time >= deadline) fail('BACKPRESSURE');
-        return [...state.sessions.values()].filter(s => !s.result && s.placementGeneration === placementGeneration &&
-          Date.parse(s.expiresAt) <= time && (['opening', 'open', 'completing'].includes(s.state) ||
-            (s.state === 'expired' && s.providerUploadId && Date.parse(s.updatedAt) <= time - 60_000)))
+        const running = (s: UploadSession) => transitions[s.state].includes('expired');
+        return [...state.sessions.values()].filter(s => s.cleanedAt === null && s.state !== 'pending' &&
+          s.placementGeneration === placementGeneration &&
+          (running(s) ? Date.parse(s.expiresAt) <= time : Date.parse(s.updatedAt) <= time - 60_000))
           .sort((a, b) => byBytes(a.updatedAt, b.updatedAt) || byBytes(a.sessionId, b.sessionId))
           .slice(0, limit).map(s => {
-            s.state = 'expired';
+            if (running(s)) s.state = 'expired';
             s.updatedAt = iso(time);
             const fence = ++s.fence;
             return { stagingKey: s.stagingKey, providerUploadId: s.providerUploadId,
               cleaned: () => exclusive(async () => {
                 if (now() >= deadline) fail('BACKPRESSURE');
                 const row = state.sessions.get(s.sessionId);
-                if (row?.state === 'expired' && row.fence === fence) row.providerUploadId = null;
+                if (row?.fence === fence) row.cleanedAt = iso(now());
               }) };
           });
       });
@@ -520,7 +521,7 @@ const transitions: Record<UploadState, UploadState[]> = {
 function immutableSession(s: UploadSession) {
   return key(s.collectionId, s.credentialId, s.principalId, s.policyVersion, s.placementGeneration,
     s.target.parentId, s.target.name, s.target.nodeId, s.target.expectedRevision, s.idempotencyKey, s.requestDigest,
-    s.sha256, s.bytes, s.mimeType, s.stagingKey, s.partCount, s.partBytes, s.lockDigest, s.expiresAt);
+    s.sha256, s.bytes, s.mimeType, s.stagingKey, s.partCount, s.partBytes, s.lockDigest, s.expiresAt, s.cleanedAt);
 }
 
 function memoryUploads(db: State, scope: DriveAdmission, admitted: DriveAccess[],
@@ -618,7 +619,7 @@ function memoryBlobs(db: State, spaceId: string): Pick<DriveTx, 'blob' | 'saveBl
     },
     async referenced(objectKey) {
       const b = [...db.blobs.values()].find(row => row.objectKey === objectKey);
-      return db.pins.has(objectKey) || [...db.sessions.values()].some(s => s.stagingKey === objectKey) ||
+      return db.pins.has(objectKey) || [...db.sessions.values()].some(s => s.stagingKey === objectKey && s.cleanedAt === null) ||
         [...db.scratch.values()].some(s => s.objectKey === objectKey) ||
         [...db.manifests.values()].some(m => m.objectKey === objectKey) ||
         (!!b && (db.manifests.has(b.sha256) || [...db.versions.values()].some(v => v.sha256 === b.sha256)));

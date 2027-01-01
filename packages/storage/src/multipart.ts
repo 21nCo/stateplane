@@ -5,7 +5,14 @@ import type { MemoryBlobStore } from './memory.js';
 export function createMultipart(adapter: R2StorageAdapter): ProxyMultipart {
   if (!adapter.capabilities.proxyMultipart || !adapter.proxyMultipart)
     throw new Error('Drive requires a resumable R2 binding');
-  return adapter.proxyMultipart;
+  const multipart = adapter.proxyMultipart;
+  return { ...multipart, async abort(key, uploadId) {
+    try { await multipart.abort(key, uploadId); }
+    catch (error) {
+      // R2 answers 10024 (NoSuchUpload) for an upload that was completed or aborted before. Nothing is left to abort.
+      if (!/\(10024\)|NoSuchUpload/.test(String(error))) throw error;
+    }
+  } };
 }
 
 export function createMemoryMultipart(store: MemoryBlobStore): ProxyMultipart {

@@ -67,7 +67,7 @@ class MemoryBucket implements R2BucketBinding {
   resumeMultipartUpload(key: string, uploadId: string) {
     const active = () => {
       const upload = this.uploads.get(uploadId);
-      if (upload?.key !== key) throw new Error('Unknown multipart upload');
+      if (upload?.key !== key) throw new Error('The specified multipart upload does not exist. (10024)');
       return upload;
     };
     return {

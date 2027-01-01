@@ -226,3 +226,42 @@ test('a lost staging object, a changed placement and a revoked key each have a w
     assert.equal((await f.drive.stat(owner, spaceId, { collectionId, nodeId })).state, 'failed');
   }
 });
+
+test('staging of an ended upload stays due until the provider has confirmed the cleanup', async () => {
+  let time = Date.now();
+  const f = setup({ now: () => time });
+  const down = async () => { throw new Error('provider down'); };
+  const { abort } = f.multipart, { delete: remove } = f.blobs;
+  const key = id => 'drive/test-space/staging/' + id;
+  const referenced = id => f.store.transaction({ credential: agent, spaceId, deadline: time + 5000, mode: 'read',
+    access: [{ collectionId, capability: 'files:write' }] }, tx => tx.referenced(key(id)));
+  const verified = await f.send('test-verified', { parentId: null, name: 'verified' });
+  const aborted = await f.open('test-aborted', { parentId: null, name: 'aborted' });
+  const expired = await f.open('test-expired', { parentId: null, name: 'expired' });
+  f.multipart.abort = f.blobs.delete = down;
+  await assert.rejects(f.verify(verified.sessionId), /provider down/);
+  await f.drive.driveUploads.abort(agent, spaceId, { collectionId, sessionId: aborted.sessionId, idempotencyKey: 'test-abort' });
+  async function job() {
+    let cleaned = 0;
+    for (const u of await f.store.expireUploads(100, time + 5000)) try {
+      if (u.providerUploadId) await f.multipart.abort(u.stagingKey, u.providerUploadId);
+      await f.blobs.delete(u.stagingKey);
+      await u.cleaned();
+      cleaned++;
+    } catch { /* stays due */ }
+    return cleaned;
+  }
+  time += 61_000;
+  assert.equal(await job(), 0);
+  assert.equal(await referenced(aborted.sessionId), true);
+  f.multipart.abort = abort;
+  f.blobs.delete = remove;
+  time += 61_000;
+  assert.equal(await job(), 2);
+  assert.equal(await f.blobs.head(key(verified.sessionId)), null);
+  assert.deepEqual(await Promise.all([verified, aborted, expired].map(s => referenced(s.sessionId))), [false, false, true]);
+  time += 86_400_000;
+  assert.equal(await job(), 1);
+  time += 86_400_000;
+  assert.equal(await job(), 0);
+});
