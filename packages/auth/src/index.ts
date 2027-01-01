@@ -1,11 +1,11 @@
 import { AuthFnApiKeyRevokedError, assertValidCsrf, authenticateApiKey, authenticateSessionToken, createApiKey,
   getCookieSessionState, listApiKeysForUser, revokeApiKeyById } from '@authfn/core';
 import type { AuthFnConfig } from '@authfn/core';
-import type { VerifiedCredential } from '@stateplane/contracts';
+import type { HostIdentity, IdentityVerifier, VerifiedCredential } from '@stateplane/contracts';
 
-export interface IdentityVerifier { verify(request: Request): Promise<VerifiedCredential | null>; }
+export type { IdentityVerifier };
 /** A bearer is either an AuthFn session or API key. Do not infer a key's Stateplane principal from AuthFn's owner metadata. */
-export class AuthFnIdentityVerifier implements IdentityVerifier {
+export class AuthFnIdentityVerifier implements HostIdentity {
   constructor(private readonly config: AuthFnConfig) {}
   async verify(request: Request): Promise<VerifiedCredential | null> {
     const header = request.headers.get('authorization');

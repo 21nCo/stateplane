@@ -14,6 +14,7 @@ export interface DriveMultipart {
   putPart(key: string, uploadId: string, partNumber: number, body: ReadableStream<Uint8Array>,
     bytes: number): Promise<{ partNumber: number; etag: string }>;
   complete(key: string, uploadId: string, parts: readonly { partNumber: number; etag: string }[]): Promise<void>;
+  /** Aborting an upload that is already gone succeeds. */
   abort(key: string, uploadId: string): Promise<void>;
 }
 
@@ -30,6 +31,7 @@ export interface DriveCursors {
 
 export const defaultDriveBounds = Object.freeze({
   ...driveBounds, timeoutMs: 30_000, uploadBytes: 5 * 1024 ** 3, uploadTtlMs: 86_400_000,
+  pendingTtlMs: 21_600_000,
   scratchBytes: 1_048_576, scratchTtlMs: 600_000
 });
 export type DriveBounds = Readonly<Record<keyof typeof defaultDriveBounds, number>>;

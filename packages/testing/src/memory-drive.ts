@@ -22,6 +22,7 @@ export interface MemoryDriveStore extends DriveStore, DriveCursors {
   jobs(): Job[];
   revoke(credentialId: string): void;
   setReadOnly(value: boolean): void;
+  setPlacement(generation: number): void;
 }
 
 function fail(code: StableErrorCode, details?: unknown): never {
@@ -45,7 +46,6 @@ function initialState(options: MemoryDriveOptions) {
     feed: [] as FeedEntry[], jobs: [] as Job[], serial: 0,
     locks: new Map<string, DriveLock>(), scratch: new Map<string, ScratchEntry>(),
     sessions: new Map<string, UploadSession>(), parts: new Map<string, StoredPart>(),
-    attemptExpiry: new Map<string, number>(),
     blobs: new Map<string, DriveBlob>(), manifests: new Map<string, ChunkManifest>(),
     pins: new Set(options.pins)
   };
@@ -73,8 +73,8 @@ function memoryCursors(now: () => number): DriveCursors {
 /** A serialized copy-on-write fixture. Policy changes stay outside the snapshot so a
  * mid-callback revocation can invalidate even a transaction that has finished its writes. */
 export function createMemoryDriveStore(options: MemoryDriveOptions): MemoryDriveStore {
-  const { spaceId, ownerId, now = Date.now, placementGeneration = 1, receiptTtlMs = 86_400_000 } = options;
-  let { readOnly = false, policyVersion = 1 } = options;
+  const { spaceId, ownerId, now = Date.now, receiptTtlMs = 86_400_000 } = options;
+  let { readOnly = false, policyVersion = 1, placementGeneration = 1 } = options;
   const agents = new Map(structuredClone(options.agents ?? []).map(a => [a.credentialId, a]));
   const revoked = new Set<string>();
   const cursors = memoryCursors(now);
@@ -87,31 +87,68 @@ export function createMemoryDriveStore(options: MemoryDriveOptions): MemoryDrive
     await previous;
     try { return await work(); } finally { release(); }
   }
+  async function commit<T>(scope: DriveAdmission, check: () => void, agent: MemoryDriveAgent | undefined,
+    run: (tx: DriveTx) => Promise<T>) {
+    check();
+    const draft = structuredClone(state);
+    const { tx, finalize } = memoryTx(draft, scope, check, agent, now, cursors, receiptTtlMs);
+    await tx.require(scope.access);
+    const result = await runDriveTransaction(tx, run, finalize);
+    check();
+    state = draft;
+    return result;
+  }
   return {
     ...cursors,
     jobs: () => structuredClone(state.jobs),
     revoke(id) { revoked.add(id); policyVersion++; },
     setReadOnly(value) { readOnly = value; policyVersion++; },
+    setPlacement(generation) { placementGeneration = generation; },
     async expireUploads(limit, deadline) {
       if (!positive(limit) || limit > 100 || !positive(deadline)) fail('INVALID_ARGUMENT');
       return exclusive(async () => {
         const time = now();
         if (time >= deadline) fail('BACKPRESSURE');
-        return [...state.sessions.values()].filter(s => !s.result && s.placementGeneration === placementGeneration &&
-          Date.parse(s.expiresAt) <= time && (['opening', 'open', 'completing'].includes(s.state) ||
-            (s.state === 'expired' && s.providerUploadId && Date.parse(s.updatedAt) <= time - 60_000)))
+        const running = (s: UploadSession) => transitions[s.state].includes('expired');
+        return [...state.sessions.values()].filter(s => s.cleanedAt === null && s.state !== 'pending' &&
+          s.placementGeneration === placementGeneration &&
+          (running(s) ? Date.parse(s.expiresAt) <= time : Date.parse(s.updatedAt) <= time - 60_000))
           .sort((a, b) => byBytes(a.updatedAt, b.updatedAt) || byBytes(a.sessionId, b.sessionId))
           .slice(0, limit).map(s => {
-            s.state = 'expired';
+            if (running(s)) s.state = 'expired';
             s.updatedAt = iso(time);
             const fence = ++s.fence;
             return { stagingKey: s.stagingKey, providerUploadId: s.providerUploadId,
               cleaned: () => exclusive(async () => {
                 if (now() >= deadline) fail('BACKPRESSURE');
                 const row = state.sessions.get(s.sessionId);
-                if (row?.state === 'expired' && row.fence === fence) row.providerUploadId = null;
+                if (row?.fence === fence) row.cleanedAt = iso(now());
               }) };
           });
+      });
+    },
+    async stalledUploads(pendingMs, after, limit, deadline) {
+      if (!positive(pendingMs) || !positive(limit) || limit > 100 || !positive(deadline)) fail('INVALID_ARGUMENT');
+      return exclusive(async () => {
+        const time = now();
+        if (time >= deadline) fail('BACKPRESSURE');
+        return [...state.sessions.values()].filter(s => s.state === 'pending' && byBytes(s.sessionId, after) > 0 &&
+          Date.parse(s.updatedAt) <= time - pendingMs)
+          .sort((a, b) => byBytes(a.sessionId, b.sessionId)).slice(0, limit)
+          .map(({ sessionId, collectionId, credentialId, principalId, placementGeneration }) => ({
+            sessionId,
+            transaction: run => exclusive(() => {
+              const owner = principalId === ownerId;
+              const access: DriveAccess[] = [{ collectionId, capability: 'files:write' }];
+              const scope: DriveAdmission = { credential: owner
+                ? { kind: 'session', credentialId, userPrincipalId: principalId } : { kind: 'api-key', credentialId },
+                spaceId, access, mode: 'write', deadline, principalId, owner, placementGeneration, policyVersion, readOnly };
+              return commit(scope, () => {
+                if (now() >= deadline) fail('BACKPRESSURE');
+                if (readOnly) fail('SPACE_UNAVAILABLE');
+              }, { credentialId, principalId, access }, run);
+            })
+          }));
       });
     },
     async transaction(input, run) {
@@ -129,14 +166,7 @@ export function createMemoryDriveStore(options: MemoryDriveOptions): MemoryDrive
             (agent?.expiresAt !== undefined && !(agent.expiresAt > now()))) fail('FORBIDDEN');
           if (readOnly && mode === 'write') fail('SPACE_UNAVAILABLE');
         };
-        check();
-        const draft = structuredClone(state);
-        const { tx, finalize } = memoryTx(draft, scope, check, agent, now, cursors, receiptTtlMs);
-        await tx.require(fixed.access);
-        const result = await runDriveTransaction(tx, run, finalize);
-        check();
-        state = draft;
-        return result;
+        return commit(scope, check, agent, run);
       });
     }
   };
@@ -219,6 +249,12 @@ function memoryTx(db: State, scope: DriveAdmission, check: () => void, agent: Me
       if (!nodeId || s.result.nodeId === nodeId ||
         chain(db.nodes.get(nodeKey(s.result))!)?.some(n => n.nodeId === nodeId)) fail('VERSION_PENDING');
     }
+    for (const { target: t, credentialId: holder, expiresAt } of db.locks.values()) {
+      if (t.collectionId !== collectionId || holder === credentialId || !active(expiresAt)) continue;
+      const node = 'nodeId' in t ? lookup(t) : null;
+      const path = 'nodeId' in t ? node && [...chain(node)!, node] : chain(t);
+      if (path && (!nodeId || path.some(n => n.nodeId === nodeId))) fail('LOCKED');
+    }
   }
   function saveNode(n: DriveNode, expected: number | null) {
     const old = db.nodes.get(nodeKey(n));
@@ -255,6 +291,11 @@ function memoryTx(db: State, scope: DriveAdmission, check: () => void, agent: Me
     async now() { return now(); },
     async require(access) { requireAccess(access); admitted.push(...access); },
     async recheck() { requireAccess(admitted); },
+    async allows({ collectionId, capability }) {
+      check();
+      const root = db.roots.get(collectionId);
+      return !!root && visible(root, capability);
+    },
     async enqueue(job) { db.jobs.push(job); },
     async roots(deleted, cursor) {
       return page({ operation: 'roots', collectionId: null, deleted }, cursor,
@@ -363,7 +404,8 @@ function memoryTx(db: State, scope: DriveAdmission, check: () => void, agent: Me
 function memoryReceipts(db: State, scope: DriveAdmission, authorize: (a: DriveAccess[]) => void,
   now: () => number, ttl: number): Pick<DriveTx, 'receipt' | 'saveReceipt'> & { finalize(): void } {
   const reserved = new Map<string, DriveIntent>();
-  const pending = new Map<string, DriveReceipt>();
+  /** Every view of a receipt of this transaction that was handed out. */
+  const pending = new Map<string, DriveReceipt[]>();
   const replayed = new Set<DriveReceipt>();
   const identity = (i: DriveIntent) => key(scope.credential.credentialId, i.operation, i.idempotencyKey);
   const times = () => {
@@ -380,8 +422,11 @@ function memoryReceipts(db: State, scope: DriveAdmission, authorize: (a: DriveAc
         if ((old.operation !== 'create_root' && old.sourceCollectionId !== intent.sourceCollectionId) ||
           old.destinationCollectionId !== intent.destinationCollectionId || old.requestDigest !== intent.requestDigest)
           fail('IDEMPOTENCY_MISMATCH');
-        if (!pending.has(id)) replayed.add(row.receipt);
-        return { ...row.receipt, replayed: true };
+        const view = { ...row.receipt, replayed: true };
+        const views = pending.get(id);
+        if (views) views.push(view);
+        else replayed.add(row.receipt);
+        return view;
       }
       if (scope.readOnly || scope.mode === 'read') fail('SPACE_UNAVAILABLE');
       if (reserved.has(id)) fail('RECEIPT_PENDING');
@@ -395,15 +440,14 @@ function memoryReceipts(db: State, scope: DriveAdmission, authorize: (a: DriveAc
         spaceId: scope.spaceId, operation: intent.operation, replayed: false, ...times() };
       db.receipts.set(id, { intent, receipt });
       const copy = { ...receipt };
-      pending.set(id, copy);
+      pending.set(id, [copy]);
       return copy;
     },
     finalize() {
       for (const receipt of replayed) if (Date.parse(receipt.expiresAt) <= now()) fail('RECEIPT_EXPIRED');
-      for (const [id, copy] of pending) {
-        const receipt = db.receipts.get(id)!.receipt;
-        Object.assign(receipt, times());
-        Object.assign(copy, receipt);
+      for (const [id, views] of pending) {
+        const set = times();
+        for (const receipt of [db.receipts.get(id)!.receipt, ...views]) Object.assign(receipt, set);
       }
     }
   };
@@ -443,9 +487,10 @@ function memoryLocks(db: State, credentialId: string, active: (expiry: string) =
     async bindLock(name, ref, digest) {
       const lock = owned(name, digest);
       const node = child(name);
-      if (!node || !same(node, ref) || current(ref)) fail('LOCKED');
+      const held = current(ref);
+      if (!node || !same(node, ref) || (held && held.credentialId !== credentialId)) fail('LOCKED');
       db.locks.delete(targetKey(name));
-      db.locks.set(targetKey(ref), { ...lock, target: ref, baseRevision: node.revision });
+      if (!held) db.locks.set(targetKey(ref), { ...lock, target: ref, baseRevision: node.revision });
     },
     async release(target, digest) {
       owned(target, digest);
@@ -475,7 +520,7 @@ const transitions: Record<UploadState, UploadState[]> = {
 function immutableSession(s: UploadSession) {
   return key(s.collectionId, s.credentialId, s.principalId, s.policyVersion, s.placementGeneration,
     s.target.parentId, s.target.name, s.target.nodeId, s.target.expectedRevision, s.idempotencyKey, s.requestDigest,
-    s.sha256, s.bytes, s.mimeType, s.stagingKey, s.partCount, s.partBytes, s.lockDigest, s.expiresAt);
+    s.sha256, s.bytes, s.mimeType, s.stagingKey, s.partCount, s.partBytes, s.lockDigest, s.expiresAt, s.cleanedAt);
 }
 
 function memoryUploads(db: State, scope: DriveAdmission, admitted: DriveAccess[],
@@ -549,9 +594,9 @@ function memoryUploads(db: State, scope: DriveAdmission, admitted: DriveAccess[]
       if ((old?.attemptFence ?? null) !== attempt || old?.state === 'accepted' || !positive(p.attemptFence)) fail('CONFLICT');
       if (p.state === 'writing') {
         if (old && (old.sha256 !== p.sha256 || old.bytes !== p.bytes)) fail('IDEMPOTENCY_MISMATCH');
-        if (old?.state === 'writing' && active(iso(db.attemptExpiry.get(id)!))) fail('RECEIPT_PENDING');
+        if (old?.state === 'writing') fail('RECEIPT_PENDING');
         if (p.attemptFence !== (attempt ?? 0) + 1) fail('CONFLICT');
-        db.attemptExpiry.set(id, scope.deadline);
+        if (!(Date.parse(p.leaseUntil) > scope.deadline)) fail('INVALID_ARGUMENT');
       } else if (old?.state !== 'writing' || p.attemptFence !== attempt || p.sha256 !== old.sha256) fail('CONFLICT');
       if (p.state === 'accepted' && (!p.etag || p.actualSha256 !== p.sha256)) fail('DIGEST_MISMATCH');
       db.parts.set(id, p);
@@ -573,7 +618,7 @@ function memoryBlobs(db: State, spaceId: string): Pick<DriveTx, 'blob' | 'saveBl
     },
     async referenced(objectKey) {
       const b = [...db.blobs.values()].find(row => row.objectKey === objectKey);
-      return db.pins.has(objectKey) || [...db.sessions.values()].some(s => s.stagingKey === objectKey) ||
+      return db.pins.has(objectKey) || [...db.sessions.values()].some(s => s.stagingKey === objectKey && s.cleanedAt === null) ||
         [...db.scratch.values()].some(s => s.objectKey === objectKey) ||
         [...db.manifests.values()].some(m => m.objectKey === objectKey) ||
         (!!b && (db.manifests.has(b.sha256) || [...db.versions.values()].some(v => v.sha256 === b.sha256)));

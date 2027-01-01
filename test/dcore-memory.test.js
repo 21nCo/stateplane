@@ -86,6 +86,21 @@ test('receipt replay precedes CAS, survives readOnly and expires on the authorit
   assert.equal(store.jobs().length, 1);
 });
 
+test('every view of a new receipt gets the times of the commit and nothing else', async () => {
+  const { run, advance } = setup();
+  const node = folder('first');
+  const views = await run(async tx => {
+    const saved = await save(tx, node), again = await save(tx, node);
+    saved.nodeId = again.nodeId = null;
+    advance(25);
+    return [saved, again];
+  });
+  const stored = await run(tx => save(tx, node));
+  assert.equal(stored.committedAt, new Date(time + 25).toISOString());
+  assert.equal(stored.nodeId, node.nodeId);
+  assert.deepEqual(views, [{ ...stored, nodeId: null, replayed: false }, { ...stored, nodeId: null }]);
+});
+
 test('rollback, missing facts and swallowed failures leave no publication or receipt', async () => {
   const { store, run } = setup();
   const n = folder('one');
@@ -184,7 +199,7 @@ test('upload state is private, fenced and accepted parts are immutable', async (
   const session = { sessionId: 'upload', collectionId, principalId: ownerId, credentialId: owner.credentialId,
     policyVersion: 1, placementGeneration: 1, target: { parentId: null, name: 'new' }, bytes: 1,
     partBytes: 5242880, partCount: 1, sha256, mimeType: 'text/plain', state: 'opening', providerUploadId: null,
-    stagingKey: 'test-staging', result: null, lockDigest: null, fence: 1, attempts: 0, failureCode: null,
+    stagingKey: 'test-staging', result: null, lockDigest: null, fence: 1, attempts: 0, failureCode: null, cleanedAt: null,
     updatedAt: stamp, expiresAt: new Date(time + 1000).toISOString(), idempotencyKey: 'start', requestDigest: sha256 };
   await run(tx => tx.saveSession(session, null));
   const open = { ...session, state: 'open', fence: 2, providerUploadId: 'test-provider' };
@@ -193,7 +208,8 @@ test('upload state is private, fenced and accepted parts are immutable', async (
   assert.deepEqual(await run(tx => tx.opened('start', collectionId, sha256)), open);
   await assert.rejects(run(tx => tx.saveSession(open, 1)), { code: 'CONFLICT' });
   const part = { sessionId: 'upload', partNumber: 1, bytes: 1, sha256, actualSha256: null,
-    etag: null, state: 'writing', attemptFence: 1 };
+    etag: null, state: 'writing', attemptFence: 1,
+      leaseUntil: '9999-01-01T00:00:00.000Z' };
   await run(tx => tx.savePart(part, 2, null));
   await assert.rejects(run(tx => tx.saveSession({ ...open, state: 'completing', fence: 3 }, 2)),
     { code: 'UPLOAD_INCOMPLETE' });

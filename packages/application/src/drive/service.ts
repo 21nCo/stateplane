@@ -36,7 +36,8 @@ export interface DriveServices {
   stat(a: VerifiedCredential, s: string, n: NodeRef): Promise<DriveNode>;
   resolve(a: VerifiedCredential, s: string, c: string, path: string[]): Promise<DriveNode>;
   /** Trusted command after validation. Create and mkdir require absence. Existing nodes always require CAS.
-   * Require files:write on both ends of moves and files:read at copy source plus files:write at destination.
+   * Require files:write on both ends of moves, also files:read at the source when a move
+   * crosses collections, and files:read at copy source plus files:write at destination.
    * Check destination identity, CAS and locks atomically before any overwrite. */
   mutate(a: VerifiedCredential, s: string, cmd: DriveCommand & { idempotencyKey: string }): Promise<DriveReceipt>;
   /** Transport entry for bounded bytes. Authorize before ingestion, verify and mint the private ref,

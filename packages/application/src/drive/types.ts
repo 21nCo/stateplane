@@ -79,10 +79,14 @@ export interface UploadSession extends Omit<UploadStatus, 'parts'> {
   stagingKey: string; providerUploadId: string | null; fence: number;
   idempotencyKey: string; requestDigest: string; lockDigest: string | null;
   attempts: number; failureCode: string | null; updatedAt: string;
+  /** When the provider confirmed that nothing of the staging is left. An ended session with null is still to be cleaned. */
+  cleanedAt: string | null;
 }
 export interface StoredPart extends UploadPart {
   sessionId: string; actualSha256: string | null; etag: string | null;
   attemptFence: number; state: 'writing' | 'accepted' | 'failed';
+  /** Later than the deadline of the attempt and the time it has to clean up. */
+  leaseUntil: string;
 }
 export interface PartCommand {
   collectionId: string; sessionId: string; part: UploadPart; body: ReadableStream<Uint8Array>; idempotencyKey: string;
@@ -105,7 +109,8 @@ export interface DriveLocks {
   acquire(a: VerifiedCredential, s: string, target: LockTarget, seconds?: number): Promise<{
     lockToken: string; expiresAt: string; baseRevision: number | null;
   }>;
-  /** Extend the matching live lease without changing its original CAS precondition. */
+  /** Extend the matching live lease. This does not change its base revision. Each save of the node under the lock does:
+   * it moves the base to the new revision, so the revision returned here can be later than the one of acquire. */
   refresh(a: VerifiedCredential, s: string, target: LockTarget, lockToken: string, seconds?: number): Promise<{
     expiresAt: string; baseRevision: number | null;
   }>;

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 /** Why a blob write failed. `length`: the body was longer or shorter than
  * declared. `digest`: its SHA-256 differs from the expected one. `content`: a
  * caller-supplied body check refused it. `interrupted`: reading the body
@@ -37,4 +39,24 @@ export interface BlobStore {
   delete(key: string): Promise<void>;
   /** Up to `limit` keys after `startAfter` (all keys when empty), in key order; `done` when no key follows them. */
   list(startAfter: string, limit: number): Promise<{ keys: string[]; done: boolean }>;
+}
+/** Pass a body through and error it with `corrupt()` unless it has exactly this length and SHA-256.
+ * `check` runs before every chunk and at the end, and stops the body by throwing. */
+export function checkedBody(body: ReadableStream<Uint8Array>, { bytes, sha256 }: { bytes: number; sha256: string },
+  corrupt: () => Error, check?: () => void): ReadableStream<Uint8Array> {
+  const hash = createHash('sha256');
+  let remaining = bytes;
+  return body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      check?.();
+      remaining -= chunk.byteLength;
+      if (remaining < 0) throw corrupt();
+      hash.update(chunk);
+      controller.enqueue(chunk);
+    },
+    flush() {
+      check?.();
+      if (remaining !== 0 || hash.digest('hex') !== sha256) throw corrupt();
+    }
+  }));
 }
