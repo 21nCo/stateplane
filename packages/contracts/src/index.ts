@@ -63,6 +63,12 @@ export interface ActorContext { principalId: string; credentialId: string; }
 export type VerifiedCredential =
   | { credentialId: string; kind: 'session'; userPrincipalId: string }
   | { credentialId: string; kind: 'api-key'; userPrincipalId?: never };
+export interface IdentityVerifier { verify(request: Request): Promise<VerifiedCredential | null>; }
+/** The host owns bearer/cookie policy, CSRF and credential freshness. Never derive an agent principal from a key owner. */
+export interface HostIdentity extends IdentityVerifier {
+  /** Fresh expiry in Unix milliseconds, null for no expiry, false on denial. Provider failures fail closed. */
+  currentUntil(credential: Pick<VerifiedCredential, 'kind' | 'credentialId'>, ownerId?: string): Promise<number | null | false>;
+}
 export interface Placement { cellId: string; storageTargetId: string; generation: number; }
 export interface ProjectionStatus { state: 'pending' | 'current' | 'degraded'; generation: number; }
 

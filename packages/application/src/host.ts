@@ -3,12 +3,7 @@ import type { BlobBody as WholeBody, BlobStore as WholeStore } from './blobs.js'
 import type { DriveServices } from './drive/service.js';
 import type { StateplaneServices } from './services.js';
 
-/** The host owns bearer/cookie policy, CSRF and credential freshness. Never derive an agent principal from a key owner. */
-export interface HostIdentity {
-  verify(request: Request): Promise<VerifiedCredential | null>;
-  /** Fresh expiry in Unix milliseconds, null for no expiry, false on denial. Provider failures fail closed. */
-  currentUntil(credential: VerifiedCredential, ownerId?: string): Promise<number | null | false>;
-}
+export type { HostIdentity } from '@stateplane/contracts';
 export type LedgerServices = Pick<StateplaneServices, 'collections' | 'records' | 'events' | 'sources' | 'claims' | 'links'> &
   Partial<Pick<StateplaneServices, 'spaces' | 'agents' | 'batches' | 'retrieval'>>;
 export type AnalysisServices = StateplaneServices['analysis'];
