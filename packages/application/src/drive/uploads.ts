@@ -256,8 +256,8 @@ export function createDriveUploads(deps: DriveDeps): DriveUploads {
         const value = s.state === 'opening' ? await advance(tx, s, { state: 'open', providerUploadId: uploadId }) : s;
         return { view: await status(tx, value), chosen: value.providerUploadId };
       }).catch(async error => {
-        // An unknown commit may already own the provider ID. Only discard a confirmed loser.
-        if (error instanceof TransportFailure && error.code === 'UPLOAD_EXPIRED')
+        // An unknown commit may already own the provider ID, so it is kept. Every refusal leaves it without an owner.
+        if (error instanceof TransportFailure && error.code !== 'COMMIT_OUTCOME_UNKNOWN')
           await multipart.abort(stagingKey, uploadId).catch(() => {});
         throw error;
       });

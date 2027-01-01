@@ -443,9 +443,10 @@ function memoryLocks(db: State, credentialId: string, active: (expiry: string) =
     async bindLock(name, ref, digest) {
       const lock = owned(name, digest);
       const node = child(name);
-      if (!node || !same(node, ref) || current(ref)) fail('LOCKED');
+      const held = current(ref);
+      if (!node || !same(node, ref) || (held && held.credentialId !== credentialId)) fail('LOCKED');
       db.locks.delete(targetKey(name));
-      db.locks.set(targetKey(ref), { ...lock, target: ref, baseRevision: node.revision });
+      if (!held) db.locks.set(targetKey(ref), { ...lock, target: ref, baseRevision: node.revision });
     },
     async release(target, digest) {
       owned(target, digest);

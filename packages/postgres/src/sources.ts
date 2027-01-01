@@ -1706,8 +1706,15 @@ export class SourceUploadReconciler {
     const checkpoint = stored ? await readCursor(stored.body, until) : '';
     // R2 cursors are opaque. If the delete budget cut a page short, resume
     // inside the same page by key, since deleted keys can shift its indices.
-    const [cursor, after] = sweepPosition(checkpoint);
-    const page = await within(until, () => blobs.listPrefix('', limit, cursor || undefined));
+    let [cursor, after] = sweepPosition(checkpoint);
+    let refused = false;
+    const page = await within(until, () => blobs.listPrefix('', limit, cursor || undefined)).catch((error: unknown) => {
+      // Time that ran out says nothing about the cursor. Any other failure could repeat on every pass.
+      if (!cursor || error instanceof CleanupTimeout) throw error;
+      refused = true;
+      cursor = after = '';
+      return within(until, () => blobs.listPrefix('', limit));
+    });
     if (after) page.keys = page.keys.filter(key => Buffer.compare(Buffer.from(key), Buffer.from(after)) > 0);
     const owners = page.keys.map(storedAttempt);
     const known = owners.flatMap((owner, index) => owner ? [{ ...owner, index }] : []);
@@ -1746,7 +1753,7 @@ export class SourceUploadReconciler {
       examined++;
     }
     // A finished pass starts over; a failed delete is retried on the next pass.
-    let next = checkpoint;
+    let next = refused ? '' : checkpoint;
     if (examined === page.keys.length) next = page.cursor ? serialized([page.cursor, '']) : '';
     else if (examined) next = serialized([cursor, page.keys[examined - 1]]);
     if (next !== checkpoint) {

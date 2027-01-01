@@ -1157,6 +1157,22 @@ test('a sweep starts over from a stored position it cannot read', async () => {
   }
 });
 
+test('a sweep starts over from a cursor the bucket refuses, and keeps it when only its time ran out', async () => {
+  const f = await fixture();
+  const position = '["test-refused-cursor",""]';
+  const list = f.r2.list.bind(f.r2);
+  f.r2.objects.set('reconcile/sweep-cursor', { bytes: Buffer.from(position) });
+  f.r2.list = () => new Promise(() => {});
+  await assert.rejects(f.reconciler(0).sweep(1000, 200), /timed out/);
+  assert.equal(f.r2.objects.get('reconcile/sweep-cursor').bytes.toString(), position);
+  f.r2.list = async options => {
+    if (options.cursor === 'test-refused-cursor') throw new Error('The specified cursor is not valid');
+    return list(options);
+  };
+  assert.ok(await f.reconciler(0).sweep(1000) > 0);
+  assert.equal(f.r2.objects.get('reconcile/sweep-cursor').bytes.length, 0);
+});
+
 test('a sweep cut off while reading its cursor cancels the provider body, releases it and starts nothing after', async () => {
   for (const [label, pull] of [['stalls', () => new Promise(() => {})],
     ['trickles', async controller => { await sleep(20); controller.enqueue(new Uint8Array([0x61])); }]]) {

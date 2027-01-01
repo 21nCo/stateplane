@@ -145,10 +145,7 @@ async function finish(deps: DriveDeps, tx: DriveTx, s: UploadSession, node: Driv
   const requestDigest = await driveDigest({ operation, sessionId, fence, ...ref, version, sha256, bytes });
   await deps.hooks.withDriveMutation(tx, { operation, requestDigest, idempotencyKey: requestDigest,
     sourceCollectionId: collectionId, destinationCollectionId: null }, async () => {
-    // An existing lock may have transferred from the absent path during completion.
-    const lock = await tx.lock(ref);
-    if (lock && (lock.credentialId !== s.credentialId || lock.tokenDigest !== s.lockDigest))
-      throw new TransportFailure('LOCKED');
+    // Completion checked the locks. One taken since then must not keep the version pending.
     const updatedAt = new Date(await tx.now()).toISOString();
     const state = typeof outcome === 'string' ? 'failed' : 'verified';
     if (typeof outcome !== 'string') {

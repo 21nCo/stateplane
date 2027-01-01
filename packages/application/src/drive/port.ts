@@ -110,7 +110,8 @@ export interface DriveTx extends JobPort {
   /** Prune expired holders before unique acquisition. Bind node base revision or absence.
    * Conflicts return LOCKED without holder information. Persist only a token digest. */
   acquire(lock: DriveLock): Promise<void>;
-  /** On creation under an absent-path lock transfer it atomically to the new node. */
+  /** Transfer an absent-path lock atomically to the node now at that name. A node that already has a live lock
+   * of the same credential keeps that one, and the absent-path lock ends. Another holder's lock gives LOCKED. */
   bindLock(name: NamedChild, ref: NodeRef, tokenDigest: string): Promise<void>;
   release(target: LockTarget, tokenDigest: string): Promise<void>;
   /** Credential-private and TTL bounded. Excluded from tree, feed, history and export. */
