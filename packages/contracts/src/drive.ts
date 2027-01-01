@@ -75,4 +75,5 @@ export interface GrepRequest extends Parent {
 }
 /** Paths are collection-relative, lines one-based. Scan verified UTF-8 text/*, application/json and application/xml. */
 export interface GrepMatch extends NodeRef { path: string; line: number; excerpt: string; version: number }
+/** Matches and skipped count only files confirmed at the end. Without that check both are empty and complete is false. */
 export interface GrepResult { matches: GrepMatch[]; skipped: number; complete: boolean }

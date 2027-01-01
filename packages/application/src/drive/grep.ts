@@ -104,7 +104,7 @@ const classes: Record<string, CharTest> = {
   s: cp => cp === 32 || (cp >= 9 && cp <= 13)
 };
 
-function regex(pattern: string, ignoreCase: boolean, multiline: boolean): FindLine {
+function regex(pattern: string, ignoreCase: boolean, multiline: boolean, limit: number): FindLine {
   const chars = [...pattern];
   let index = 0;
   const anchoredStart = chars[0] === '^';
@@ -184,15 +184,16 @@ function regex(pattern: string, ignoreCase: boolean, multiline: boolean): FindLi
     if (!multiline && ((anchoredStart && !first) || (anchoredEnd && !last))) return -1;
     current.fill(-1);
     let work = 0;
+    let found: [number, number] | undefined;
     for (let offset = 0; ; ) {
-      if (!anchoredStart || offset === 0) merge(current, 0, offset);
+      if (!found && (!anchoredStart || offset === 0)) merge(current, 0, offset);
       const end = offset === line.length;
       const cp = end ? -1 : line.codePointAt(offset)!;
       next.fill(-1);
       // At each offset keep one start per state. Epsilon edges only go forward.
       for (let i = 0; i < atoms.length; i++) {
         const start = current[i];
-        if (start < 0) continue;
+        if (start < 0 || (found && start !== found[0])) continue;
         const { test, repeat } = atoms[i];
         if (repeat === '?' || repeat === '*') merge(current, i + 1, start);
         if (!end && test(cp)) {
@@ -201,8 +202,9 @@ function regex(pattern: string, ignoreCase: boolean, multiline: boolean): FindLi
         }
       }
       const match = current[atoms.length];
-      if (match >= 0 && (!anchoredEnd || end)) return [match, offset];
-      if (end) return -1;
+      if (match >= 0 && (!anchoredEnd || end) && (!found || match === found[0])) found = [match, offset];
+      // Extend the match while it can grow and still fit in an excerpt.
+      if (end || (found && (offset - found[0] >= limit || !next.includes(found[0])))) return found ?? -1;
       const previous = current;
       current = next;
       next = previous;
@@ -304,6 +306,7 @@ export function createDriveGrep(deps: DriveDeps, read?: DriveServices['read']): 
     const scope = { ...request, deadline: time.deadline, signal: time.signal };
     const open = read ?? createDriveRead({ ...deps, deadline: time.deadline, signal: time.signal }).read;
     const result: GrepResult = { matches: [], skipped: 0, complete: false };
+    const skipped: string[] = [];
     const matched = new Map<(tx: DriveTx) => Promise<boolean>, GrepResult['matches']>();
     let count = 0;
     let files = 0;
@@ -354,11 +357,18 @@ export function createDriveGrep(deps: DriveDeps, read?: DriveServices['read']): 
         yield* walk({ collectionId, parentId: folder.nodeId }, prefix + folder.name + '/');
     }
 
+    /** The file while it is live, readable and inside the searched folder. */
+    async function placed(tx: DriveTx, nodeId: string) {
+      const fresh = await tx.node({ collectionId, nodeId });
+      const ancestors = fresh ? await tx.ancestors(fresh) : [];
+      return fresh && (parentId === null || ancestors.some(folder => folder.nodeId === parentId)) ? { fresh, ancestors } : null;
+    }
+
     async function scan(node: DriveNode, path: string, find: FindLine) {
       const { nodeId, headVersion: version, mimeType, bytes: size } = node;
       if (node.state !== 'verified' || version === null || size === null ||
         size > bounds.fileBytes || !isText(mimeType)) {
-        result.skipped++;
+        skipped.push(nodeId);
         return;
       }
       if (size > bounds.bytes - bytes) throw stopped;
@@ -374,7 +384,7 @@ export function createDriveGrep(deps: DriveDeps, read?: DriveServices['read']): 
         }
         if (code(error) === 'NOT_FOUND') throw stopped;
         if (code(error) !== 'VERSION_PENDING' && code(error) !== 'VERSION_FAILED') throw error;
-        result.skipped++;
+        skipped.push(nodeId);
         return;
       }
       if (content.revision !== node.revision || content.version !== version) {
@@ -390,15 +400,13 @@ export function createDriveGrep(deps: DriveDeps, read?: DriveServices['read']): 
       time.check();
       // An ancestor can move without changing the file's own revision.
       const current = async (tx: DriveTx) => {
-        const fresh = await tx.node({ collectionId, nodeId });
-        if (!fresh || fresh.revision !== node.revision || fresh.headVersion !== version) return false;
-        const ancestors = await tx.ancestors(fresh);
-        return (parentId === null || ancestors.some(folder => folder.nodeId === parentId)) &&
-          folderPath(ancestors) + fresh.name === path;
+        const at = await placed(tx, nodeId);
+        return !!at && at.fresh.revision === node.revision && at.fresh.headVersion === version &&
+          folderPath(at.ancestors) + at.fresh.name === path;
       };
       if (!await transaction(current)) throw stopped;
       if (text === null) {
-        result.skipped++;
+        skipped.push(nodeId);
         return;
       }
       const hits: GrepResult['matches'] = [];
@@ -423,7 +431,7 @@ export function createDriveGrep(deps: DriveDeps, read?: DriveServices['read']): 
 
     const lostAccess = (error: unknown) => ['NOT_FOUND', 'FORBIDDEN', 'STALE_PLACEMENT'].includes(code(error) ?? '');
     try {
-      const find = mode === 'regex' ? regex(pattern, ignoreCase, multiline) : literal(pattern, ignoreCase);
+      const find = mode === 'regex' ? regex(pattern, ignoreCase, multiline, bounds.excerptBytes) : literal(pattern, ignoreCase);
       const parent = { collectionId, parentId };
       const parents = await transaction(async tx => {
         if (!await tx.root(collectionId)) throw new TransportFailure('NOT_FOUND');
@@ -431,7 +439,11 @@ export function createDriveGrep(deps: DriveDeps, read?: DriveServices['read']): 
       });
       const prefix = folderPath(parents);
       for await (const { node, path } of walk(parent, prefix)) {
-        await scan(node, path, find);
+        await scan(node, path, find).catch(async error => {
+          // A read error can name the file. Give it out only while the file is still in the folder.
+          if (error !== stopped && !await transaction(tx => placed(tx, node.nodeId))) throw stopped;
+          throw error;
+        });
         if (++files >= bounds.files || bytes >= bounds.bytes) throw stopped;
       }
       time.check();
@@ -444,7 +456,7 @@ export function createDriveGrep(deps: DriveDeps, read?: DriveServices['read']): 
       }
     } finally { time.close(); }
     try {
-      if (!matched.size) return result;
+      if (!matched.size && !skipped.length) return result;
       validation.check();
       const confirmed = await validation.wait(deps.store.transaction({ ...request, deadline, signal: validation.signal }, async tx => {
         const matches: GrepResult['matches'] = [];
@@ -452,11 +464,16 @@ export function createDriveGrep(deps: DriveDeps, read?: DriveServices['read']): 
           validation.check();
           if (await current(tx)) matches.push(...hits);
         }
-        return matches;
+        let still = 0;
+        for (const nodeId of skipped) {
+          validation.check();
+          if (await placed(tx, nodeId)) still++;
+        }
+        return { matches, skipped: still };
       }));
       validation.check();
-      result.matches = confirmed;
-      result.complete &&= confirmed.length === count;
+      Object.assign(result, confirmed);
+      result.complete &&= confirmed.matches.length === count && confirmed.skipped === skipped.length;
     } catch (error) {
       if (error !== stopped && !lostAccess(error) && !validation.expired()) throw error;
       result.complete = false;
