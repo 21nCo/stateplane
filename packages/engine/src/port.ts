@@ -22,6 +22,7 @@ import type {
  *
  * Seal the callback on return, settle outstanding operations and roll back on
  * any failure (including caught store failures), incomplete write or abort.
+ * Waiting for another transaction ends at the deadline or abort with RATE_LIMITED.
  * Recheck every scope, expiry, policy and placement immediately before commit,
  * including reads. Account for a policy increment made by this transaction.
  * Return detached values only after acknowledgment. On uncertain commit discard
@@ -37,6 +38,14 @@ export interface EngineTx {
   readonly scope: AdmittedScope;
   /** Fail as a unit on denial. Report fresh authorized facts in input order, regardless of lock order. */
   policy(scopes: readonly ScopeRef[]): Promise<PolicyFacts[]>;
+  /**
+   * Run one whole engine mutation. Queue it behind the earlier ones of this transaction, so no two
+   * interleave. A rejection, with any reason or none, makes the transaction rollback-only even if the
+   * callback catches it, and the mutations queued behind it fail with the same error. Settle the queue
+   * before commit. Once the callback has returned or thrown, admit nothing more and reject every other
+   * call on its handle. Only mutations admitted before go on, through the handle passed to them here.
+   */
+  mutation<T>(run: (tx: EngineTx) => Promise<T>): Promise<T>;
   /** Revalidate all accumulated fences, including time-based expiry. Commit always repeats this check. */
   recheck(): Promise<void>;
   /** Owner session only. Replace the complete validated grant or revoke, CAS policy, bump and audit atomically. */
@@ -46,11 +55,16 @@ export interface EngineTx {
   /** Discovery filters before limiting. Return only collections visible under current v1 discovery grants. */
   collections(limit: number, after?: string): Promise<CollectionVersion[]>;
   /** Append an immutable validated version, CAS or SCHEMA_CONFLICT, track unbuilt indexes and audit together.
-   * Require schema:write on revision. Never relabel already accepted records. */
+   * Require schema:write on revision. A definition whose slug names another collection, or a first
+   * version other than 1, fails SCHEMA_UNSUPPORTED before the version check, and an expected version
+   * that is no positive integer INVALID_ARGUMENT before both. Never relabel already accepted records. */
   define(change: SchemaChange): Promise<CollectionVersion>;
 
-  /** Live only. A writer may lock the pre-image for validation without gaining permission to disclose it. */
+  /** Live records:read lookup. A records:write grant never opens it, also not during a mutation. */
   record(ref: RecordRef): Promise<RecordState | null>;
+  /** For the engine's own validation only: lock the live record that a mutation is about to change, under
+   * records:write and after a fresh receipt. Never hand the result to the caller. */
+  preimage(ref: RecordRef): Promise<RecordState | null>;
   /** Live records:read lookup. Generated IDs are exact, external text is normalized, never fall back across modes. */
   byKey(key: ScopedKey): Promise<RecordState | null>;
   /**
@@ -64,7 +78,8 @@ export interface EngineTx {
   /**
    * Bind key and all derived non-null unique tuples to the staged revision atomically.
    * Replace releases only superseded tuples of that owner. Retain on tombstone preserves
-   * every reservation. Another live owner fails UNIQUE_CONFLICT, a tombstone KEY_RESERVED.
+   * every reservation. An external key that is taken fails KEY_RESERVED, live or deleted, and before
+   * any tuple. A tuple of another live owner fails UNIQUE_CONFLICT, of a tombstone KEY_RESERVED.
    */
   reserveKeys(change: ReservationChange): Promise<void>;
   /**
@@ -74,7 +89,8 @@ export interface EngineTx {
    * before payload validation. A readOnly collection denies writes including replay.
    * On contention wait within budget or fail RECEIPT_PENDING. For replay the engine checks
    * validated request digest (IDEMPOTENCY_MISMATCH) before schema or revision checks.
-   * Never consume the identity on failure or let an unmatched reservation commit.
+   * Never consume the identity on failure or let an unmatched reservation commit. A replayed receipt
+   * that expires before the commit fails the whole transaction with RECEIPT_EXPIRED.
    */
   receipt(key: ReceiptKey, requested: CollectionRef): Promise<ReceiptReservation>;
   /**
@@ -91,7 +107,9 @@ export interface EngineTx {
    * sort reverse missing < null < typed value on descent, always tie by ID ascending.
    * Compare raw UTF-8 strings and full UTC instants. Authenticate canonical cursors
    * after authorization, binding principal, credential, space, collection, policy,
-   * placement, schema, operation, query, last tuple and expiry. No snapshot across pages.
+   * placement, schema, operation, query, last tuple and expiry. Bind the validated query, never the
+   * caller's property order. Check the limit before the declarations. An undeclared or unready field and a kind other than the declared one fail
+   * SCHEMA_CONFLICT, a malformed value INVALID_ARGUMENT. The last page has no cursor. No snapshot across pages.
    */
   query(query: RecordQuery): Promise<RecordPage>;
   /** Same visibility and filter checks. Reject cursors. Return the exact statement count or fail, never truncate. */
@@ -99,9 +117,12 @@ export interface EngineTx {
   /** As count, short-circuit on the first match. */
   exists(filter: RecordFilter): Promise<boolean>;
   /** events:read, 1..100 committed facts in serialized publication order. Publish only committed
-   * markers, never advance over an uncommitted writer. Bind cursors as above to this feed. */
+   * markers, never advance over an uncommitted writer. Every page with events returns a cursor to poll
+   * from, also at the end, and an empty page returns the given one. Unlike a page cursor it only names a
+   * place in this feed: it does not expire and survives a new limit, schema or policy version. */
   events(query: EventQuery): Promise<EventPage>;
-  /** Current only for matching authoritative revision and generation. Never change the saved receipt. */
+  /** Status of the latest revision, also of a deletion. Current only for matching authoritative revision
+   * and generation. Never change the saved receipt. */
   projection(ref: RecordRef): Promise<ProjectionState>;
 
   /** Live sources:read metadata, excluding provider locations. Recheck after external content access. */
@@ -131,7 +152,8 @@ export interface EngineTx {
   links(query: LinkQuery): Promise<LinkPage>;
   /**
    * Explicit changes require both endpoints' read and write grants. Owner must be an endpoint
-   * collection. Serialize create/replay and deletion with endpoint liveness and append durable
+   * collection. Deleting names the link alone. A link that is already deleted, also one detached with
+   * its endpoint, replays and changes nothing. Serialize create/replay and deletion with endpoint liveness and append durable
    * facts atomically. For endpoint deletion inspect ALL incident edges internally. Any restrict
    * vetoes with LINK_RESTRICTED without identifying the edge. Otherwise detach all in this same
    * transaction, exposing no hidden edge (return null). Never commit a dangling live link.

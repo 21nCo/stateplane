@@ -56,6 +56,7 @@ export const errorContracts = Object.freeze({
   UPLOAD_INCOMPLETE: { status: 409, retryable: false },
   RANGE_NOT_SATISFIABLE: { status: 416, retryable: false }
 } as const);
+for (const entry of Object.values(errorContracts)) Object.freeze(entry);
 export type StableErrorCode = keyof typeof errorContracts;
 export interface ActorContext { principalId: string; credentialId: string; }
 /** AuthFn proves the credential; Stateplane assigns the principal for agent keys. */

@@ -1,15 +1,12 @@
 /*
- * The built-ins that admission, predicate compilation, aggregation, transaction
- * lifecycle, commit deadlines and result sizing call (clocks, timers and
- * promise settlement included), captured once when the package loads and
- * called only through the captured `Reflect.apply`. Descriptors handed to
- * `Object.defineProperty` have no prototype. So a later replacement of a
- * global or an inherited method, or an `Object.prototype` member such as
- * `get`, `set` or `value`, cannot change what these paths admit or return, or
- * make them fail untyped. The promise machinery itself (the `then` and
- * `constructor` lookups `await` and promise resolution make) is the runtime's,
- * outside that guarantee. `test/intrinsics-guard.test.js` keeps their callers
- * on these captures.
+ * Built-ins captured once when the package loads and called through the captured
+ * `Reflect.apply`. Code that uses these helpers keeps its behavior if a global or
+ * an inherited method is replaced later. Descriptors handed to `Object.defineProperty`
+ * have no prototype, so an `Object.prototype` member such as `get`, `set` or `value`
+ * cannot change them. The promise machinery itself (the `then` and `constructor`
+ * lookups `await` and promise resolution make) is the runtime's, outside that
+ * guarantee. Not every path in this package goes through these captures, and no
+ * test checks that one does.
  */
 export const apply = Reflect.apply, ownKeys = Reflect.ownKeys;
 export const { create: createObject, defineProperty, freeze, getOwnPropertyDescriptor: ownDescriptor, getPrototypeOf: prototypeOf,

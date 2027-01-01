@@ -163,7 +163,7 @@ export interface LinkState extends LinkRef, LinkDefinition {
 }
 export type LinkChange =
   | (CollectionRef & LinkDefinition & { operation: 'create'; idempotencyKey: string; requestDigest: string })
-  | (LinkRef & { operation: 'delete'; expectedRevision: Revision })
+  | (LinkRef & { operation: 'delete' })
   | { operation: 'deleteEndpoint'; endpoint: EndpointRef };
 export interface LinkQuery extends CollectionRef { endpoint?: EndpointRef; after?: string; limit: number }
 export interface LinkPage { links: LinkState[]; next: string | null }

@@ -1,18 +1,12 @@
 import type { StateplaneServices } from '@stateplane/application';
 import { TransportFailure, analysisAggregation, analysisSubmission, classifyError } from '@stateplane/application';
 import type { IdentityVerifier } from '@stateplane/auth';
-import type { VerifiedCredential } from '@stateplane/contracts';
-import { analysisBounds, isSafeHttpRead, parseV1Path } from '@stateplane/contracts';
+import type { StableErrorCode, VerifiedCredential } from '@stateplane/contracts';
+import { analysisBounds, errorContracts, isSafeHttpRead, parseV1Path } from '@stateplane/contracts';
 
 const headers = { 'Cache-Control':'no-store', 'Content-Type':'application/json; charset=utf-8' };
-const status:Record<string,number> = {
-  INVALID_ARGUMENT:400,SCHEMA_INVALID:400,SCHEMA_UNSUPPORTED:400,SCHEMA_BREAKING:400,CURSOR_INVALID:400,
-  UNAUTHENTICATED:401,FORBIDDEN:403,NOT_FOUND:404,SPACE_UNAVAILABLE:423,
-  REVISION_CONFLICT:409,UNIQUE_CONFLICT:409,KEY_RESERVED:409,LINK_RESTRICTED:409,
-  IDEMPOTENCY_MISMATCH:409,SCHEMA_CONFLICT:409,CONFLICT:409,BATCH_CONFLICT:409,BATCH_CANCELLED:409,RECEIPT_EXPIRED:409,
-  RECEIPT_PENDING:503,PROVIDER_UNAVAILABLE:503,BACKPRESSURE:503,RATE_LIMITED:429,
-  COMMIT_OUTCOME_UNKNOWN:503,STALE_PLACEMENT:503
-};
+const status=(code:string):number=>
+  Object.hasOwn(errorContracts,code) ? errorContracts[code as StableErrorCode].status : 503;
 const fail=(code:string,retryableOverride?:boolean):never=>{ throw new TransportFailure(code,retryableOverride); };
 const json=(value:unknown,code=200)=>Response.json(value,{status:code,headers});
 function path(value:string):string[] {
@@ -62,7 +56,7 @@ function safeRead(request:Request):boolean {
 }
 function errorResponse(error:unknown,requestId:string,request:Request):Response {
   const {code,retryable:canRetry}=classifyError(error,safeRead(request));
-  const response=json({contractVersion:'1',error:{code,message:code,retryable:canRetry,requestId}},status[code]??503);
+  const response=json({contractVersion:'1',error:{code,message:code,retryable:canRetry,requestId}},status(code));
   if (canRetry) response.headers.set('Retry-After','1');
   return response;
 }
