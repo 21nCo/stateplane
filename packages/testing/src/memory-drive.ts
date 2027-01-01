@@ -219,6 +219,12 @@ function memoryTx(db: State, scope: DriveAdmission, check: () => void, agent: Me
       if (!nodeId || s.result.nodeId === nodeId ||
         chain(db.nodes.get(nodeKey(s.result))!)?.some(n => n.nodeId === nodeId)) fail('VERSION_PENDING');
     }
+    for (const { target: t, credentialId: holder, expiresAt } of db.locks.values()) {
+      if (t.collectionId !== collectionId || holder === credentialId || !active(expiresAt)) continue;
+      const node = 'nodeId' in t ? lookup(t) : null;
+      const path = 'nodeId' in t ? node && [...chain(node)!, node] : chain(t);
+      if (path && (!nodeId || path.some(n => n.nodeId === nodeId))) fail('LOCKED');
+    }
   }
   function saveNode(n: DriveNode, expected: number | null) {
     const old = db.nodes.get(nodeKey(n));

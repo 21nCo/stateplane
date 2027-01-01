@@ -59,7 +59,8 @@ export interface DriveTx extends JobPort {
   /** Check the shared namespace of visible folder names and reserved top-level files
    * without exposing a colliding entry. The reserved backing name is never a public path. */
   assertRootNameFree(nameKey: string, except?: NodeRef | { collectionId: string }): Promise<void>;
-  /** Create includes the fixed version and Drive collection identity. Renames never change that identity. */
+  /** Create includes the fixed version and Drive collection identity. Renames never change that identity.
+   * A delete meets every live lock in the collection as saveNode says for a folder. */
   saveRoot(root: DriveRoot, expectedRevision: number | null): Promise<void>;
   /** Require a live root and ancestor chain for every ID, history and version read.
    * Deleted mode selects only direct tombstones eligible for authorized restore. */
@@ -77,7 +78,10 @@ export interface DriveTx extends JobPort {
   /** Enforce live sibling uniqueness including null parents (ALREADY_EXISTS), immutable kind
    * and current parent visibility. One tombstone hides the subtree. Restore needs a free name.
    * A same-collection move preserves ID. A crossing creates new IDs and version-one files
-   * from verified references, then tombstones the source atomically. */
+   * from verified references, then tombstones the source atomically.
+   * A delete fails LOCKED while another credential holds a live lock on the node, on a node below it or on a free name
+   * below it. Start from the live locks of the collection and walk up, so that the size of the tree does not matter.
+   * Locks of the same credential do not stop it. */
   saveNode(node: DriveNode, expectedRevision: number | null): Promise<void>;
   /** Record one immutable post-image per changed revision, including every node of a copied tree. */
   appendHistory(entry: DriveHistory<DriveNode | DriveRoot>): Promise<void>;

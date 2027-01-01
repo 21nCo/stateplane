@@ -160,3 +160,28 @@ test('a transaction offers the methods of the contract, also when a store keeps 
   await assert.rejects(runDriveTransaction(new Raw(), tx => tx.saveNode({ collectionId }, null), async () => {}),
     { code: 'SPACE_UNAVAILABLE' });
 });
+
+test('a folder, a root or a folder to replace stays while another credential holds a lock inside it', async () => {
+  for (const free of [false, true]) for (const way of ['delete', 'delete_root', 'overwrite']) {
+    const { drive } = setup();
+    const mkdir = (name, parentId = null) => drive.mutate(owner, spaceId,
+      { op: 'mkdir', collectionId, parentId, name, idempotencyKey: 'test-' + name });
+    const [outer, other] = [await mkdir('outer'), await mkdir('other')];
+    const inner = await mkdir('inner', outer.nodeId);
+    const target = free ? { collectionId, parentId: inner.nodeId, nameKey: 'free' } : { collectionId, nodeId: inner.nodeId };
+    const ref = ({ nodeId, revision }) => ({ collectionId, nodeId, expectedRevision: revision });
+    const remove = idempotencyKey => way === 'delete' ? drive.mutate(owner, spaceId, { op: 'delete', ...ref(outer), idempotencyKey }) :
+      way === 'delete_root' ? drive.driveRoots(owner, spaceId, { op: 'delete_root', collectionId, expectedRevision: 1, idempotencyKey }) :
+        drive.mutate(owner, spaceId, { op: 'move', ...ref(other), to: at, name: 'outer', idempotencyKey,
+          overwrite: { nodeId: outer.nodeId, expectedRevision: outer.revision } });
+    const { lockToken } = await drive.driveLocks.acquire(agent, spaceId, target);
+    await assert.rejects(remove('test-refused'), { code: 'LOCKED' });
+    // A lock outside of the folder, and one of the same credential inside it, do not stop a folder.
+    await drive.driveLocks.release(agent, spaceId, target, lockToken);
+    if (way === 'delete') {
+      await drive.driveLocks.acquire(owner, spaceId, target);
+      await drive.driveLocks.acquire(agent, spaceId, { collectionId, nodeId: other.nodeId });
+    }
+    await remove('test-done');
+  }
+});
