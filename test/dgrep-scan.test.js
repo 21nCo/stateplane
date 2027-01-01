@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { createDriveDeps, driveDigest, withDriveMutation } from '../packages/application/dist/index.js';
 import { createDriveGrep } from '../packages/application/dist/drive/grep.js';
+import { createMemoryDriveStore } from '../packages/testing/dist/index.js';
 
 export const ownerId = 'test-owner';
 export const owner = { kind: 'session', credentialId: 'test-owner-session', userPrincipalId: ownerId };
@@ -139,7 +140,11 @@ export async function seed(store, spaceId, extraFile) {
   return fixture;
 }
 
-function setup(store, spaceId, fixture, readAuthorized) {
+export const memory = spaceId => createMemoryDriveStore({ spaceId, ownerId, roots, agents: [{
+  credentialId: agent.credentialId, principalId, access: [{ collectionId, capability: 'files:read' }]
+}] });
+
+export function setup(store, spaceId, fixture, readAuthorized) {
   const opened = [];
   const read = async (credential, requestedSpace, ref, options) => {
     assert.deepEqual(credential, agent);
@@ -211,11 +216,6 @@ export async function checkGrep(store, spaceId, fixture, readAuthorized) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { createMemoryDriveStore } = await import('../packages/testing/dist/index.js');
-  const memory = spaceId => createMemoryDriveStore({ spaceId, ownerId, roots, agents: [{
-    credentialId: agent.credentialId, principalId, access: [{ collectionId, capability: 'files:read' }]
-  }] });
-
   test('grep semantics and budgets on the memory Drive store', { timeout: 10_000 }, async () => {
     const spaceId = 'test-grep';
     const store = memory(spaceId);
@@ -274,15 +274,4 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     await cancelled;
   });
 
-  test('grep publishes no excerpt from a body that fails its verified read', { timeout: 5_000 }, async () => {
-    const spaceId = 'test-grep-integrity';
-    const store = memory(spaceId);
-    const fixture = await seed(store, spaceId);
-    const { scan, read } = setup(store, spaceId, fixture);
-    await assert.rejects(scan({}, {}, async (...args) => {
-      const content = await read(...args);
-      await content.body.cancel();
-      return { ...content, body: new Blob(['HIT']).stream() };
-    }), { code: 'DIGEST_MISMATCH' });
-  });
 }
