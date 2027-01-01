@@ -69,7 +69,9 @@ export interface UploadStatus {
 }
 
 export interface GrepRequest extends Parent {
-  pattern: string; mode: 'literal' | 'regex'; ignoreCase?: boolean; multiline?: boolean;
+  pattern: string; mode: 'literal' | 'regex'; multiline?: boolean;
+  /** Fold case for ASCII letters A–Z only. */
+  ignoreCase?: boolean;
 }
 /** Paths are collection-relative, lines one-based. Scan verified UTF-8 text/*, application/json and application/xml. */
 export interface GrepMatch extends NodeRef { path: string; line: number; excerpt: string; version: number }

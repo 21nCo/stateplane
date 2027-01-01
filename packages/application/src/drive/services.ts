@@ -26,6 +26,8 @@ export function createDriveDeps(options: DriveOptions): DriveDeps {
   const scan = Object.freeze({ ...grepBounds, ...options.grepBounds });
   for (const n of [...Object.values(bounds), ...Object.values(scan)])
     if (!Number.isSafeInteger(n) || n <= 0) invalid();
+  for (const key of Object.keys(grepBounds) as (keyof typeof grepBounds)[])
+    if (scan[key] > grepBounds[key]) invalid();
   if (bounds.chunkBytes !== defaultDriveBounds.chunkBytes || bounds.minPartBytes < defaultDriveBounds.minPartBytes ||
     bounds.partBytes < bounds.minPartBytes || bounds.maxParts > defaultDriveBounds.maxParts) invalid();
   const hooks: DriveDeps['hooks'] = { withDriveMutation, assertDriveLocks, appendDriveEvent,
@@ -114,6 +116,6 @@ export function createDriveServices(deps: DriveDeps): DriveServices {
   return Object.freeze({
     ...createDriveRoots(deps), list, stat, resolve, mutate, write: files.write, ...reads,
     changes: createDriveFeed(deps), ...createDriveLocks(deps), driveUploads: createDriveUploads(deps),
-    grep: createDriveGrep(deps, reads.read)
+    grep: createDriveGrep(deps)
   });
 }
