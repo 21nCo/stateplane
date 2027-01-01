@@ -160,7 +160,8 @@ export interface DriveTx extends JobPort {
   saveSession(session: UploadSession, expectedFence: number | null): Promise<void>;
   parts(sessionId: string): Promise<StoredPart[]>;
   /** Reserve before transfer. CAS session and part attempt on return. Accepted parts are
-   * immutable. Never complete while provider writes can still replace an accepted part. */
+   * immutable. A slot in writing is never given to a second attempt, also not after leaseUntil, because the first
+   * provider call may still write: RECEIPT_PENDING. The caller then ends the session. Never complete while provider writes can still replace an accepted part. */
   savePart(part: StoredPart, sessionFence: number, expectedAttempt: number | null): Promise<void>;
 
   /** Internal only. Digest knowledge gives no authority to attach or read content. */

@@ -46,7 +46,6 @@ function initialState(options: MemoryDriveOptions) {
     feed: [] as FeedEntry[], jobs: [] as Job[], serial: 0,
     locks: new Map<string, DriveLock>(), scratch: new Map<string, ScratchEntry>(),
     sessions: new Map<string, UploadSession>(), parts: new Map<string, StoredPart>(),
-    attemptExpiry: new Map<string, number>(),
     blobs: new Map<string, DriveBlob>(), manifests: new Map<string, ChunkManifest>(),
     pins: new Set(options.pins)
   };
@@ -595,9 +594,9 @@ function memoryUploads(db: State, scope: DriveAdmission, admitted: DriveAccess[]
       if ((old?.attemptFence ?? null) !== attempt || old?.state === 'accepted' || !positive(p.attemptFence)) fail('CONFLICT');
       if (p.state === 'writing') {
         if (old && (old.sha256 !== p.sha256 || old.bytes !== p.bytes)) fail('IDEMPOTENCY_MISMATCH');
-        if (old?.state === 'writing' && active(iso(db.attemptExpiry.get(id)!))) fail('RECEIPT_PENDING');
+        if (old?.state === 'writing') fail('RECEIPT_PENDING');
         if (p.attemptFence !== (attempt ?? 0) + 1) fail('CONFLICT');
-        db.attemptExpiry.set(id, scope.deadline);
+        if (!(Date.parse(p.leaseUntil) > scope.deadline)) fail('INVALID_ARGUMENT');
       } else if (old?.state !== 'writing' || p.attemptFence !== attempt || p.sha256 !== old.sha256) fail('CONFLICT');
       if (p.state === 'accepted' && (!p.etag || p.actualSha256 !== p.sha256)) fail('DIGEST_MISMATCH');
       db.parts.set(id, p);

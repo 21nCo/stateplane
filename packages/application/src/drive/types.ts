@@ -85,6 +85,8 @@ export interface UploadSession extends Omit<UploadStatus, 'parts'> {
 export interface StoredPart extends UploadPart {
   sessionId: string; actualSha256: string | null; etag: string | null;
   attemptFence: number; state: 'writing' | 'accepted' | 'failed';
+  /** Later than the deadline of the attempt and the time it has to clean up. */
+  leaseUntil: string;
 }
 export interface PartCommand {
   collectionId: string; sessionId: string; part: UploadPart; body: ReadableStream<Uint8Array>; idempotencyKey: string;

@@ -189,7 +189,8 @@ test('default reads pin the verified version, while explicit and unavailable hea
     const open = { ...session, state: 'open', fence: 2, providerUploadId: 'test-provider' };
     const completing = { ...open, state: 'completing', fence: 3 };
     const part = { sessionId, partNumber: 1, bytes: 1, sha256: session.sha256, actualSha256: null,
-      etag: null, state: 'writing', attemptFence: 1 };
+      etag: null, state: 'writing', attemptFence: 1,
+      leaseUntil: '9999-01-01T00:00:00.000Z' };
     await run(async tx => {
       await tx.saveSession(session, null);
       await tx.saveSession(open, 1);

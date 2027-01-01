@@ -73,7 +73,8 @@ async function discard(deps: DriveDeps, s: UploadSession) {
 }
 
 // Hold the last chunk until EOF so a length-bearing provider cannot commit an invalid part.
-async function transfer(deps: DriveDeps, s: UploadSession, p: StoredPart, body: ReadableStream<Uint8Array>) {
+async function transfer(deps: DriveDeps, s: UploadSession, p: StoredPart, body: ReadableStream<Uint8Array>,
+  provider: { mayWrite: boolean }) {
   const hash = createHash('sha256');
   let remaining = p.bytes;
   let last: Uint8Array | undefined;
@@ -96,7 +97,7 @@ async function transfer(deps: DriveDeps, s: UploadSession, p: StoredPart, body: 
     flush(ctl) {
       if (remaining || !last) reject('INVALID_ARGUMENT');
       if (hash.digest('hex') !== p.sha256) reject('DIGEST_MISMATCH');
-      checked = true;
+      checked = provider.mayWrite = true;
       ctl.enqueue(last);
     }
   }), { signal: deps.signal });
@@ -106,6 +107,7 @@ async function transfer(deps: DriveDeps, s: UploadSession, p: StoredPart, body: 
       return p.etag!;
     }
     const result = await deps.multipart.putPart(s.stagingKey, s.providerUploadId!, p.partNumber, stream, p.bytes);
+    provider.mayWrite = false;
     if (!checked || result.partNumber !== p.partNumber || !result.etag?.trim()) fail('PROVIDER_UNAVAILABLE');
     return result.etag;
   } catch {
@@ -166,13 +168,14 @@ export function createDriveUploads(deps: DriveDeps): DriveUploads {
   const scope = (a: VerifiedCredential, spaceId: string, collectionId: string, mode: DriveScope['mode'] = 'write') =>
     snapshotDriveScope(driveScope(deps, a, spaceId, [{ collectionId, capability: 'files:write' }], mode));
 
-  async function using<T>(ctx: DriveScope, sessionId: string, work: (tx: DriveTx, s: UploadSession) => Promise<T>) {
+  async function using<T>(ctx: DriveScope, sessionId: string, work: (tx: DriveTx, s: UploadSession) => Promise<T>,
+    lost?: (tx: DriveTx) => Promise<boolean>) {
     driveText(sessionId);
     const result = await store.transaction(ctx, async tx => {
       await tx.require(ctx.access);
       const s = await tx.session(sessionId);
       if (!s || s.collectionId !== ctx.access[0].collectionId) fail('NOT_FOUND');
-      if (['opening', 'open', 'completing'].includes(s.state) && Date.parse(s.expiresAt) <= await tx.now()) {
+      if (['opening', 'open', 'completing'].includes(s.state) && (Date.parse(s.expiresAt) <= await tx.now() || await lost?.(tx))) {
         current(tx, s);
         return { expired: await advance(tx, s, { state: 'expired' }) };
       }
@@ -280,16 +283,22 @@ export function createDriveUploads(deps: DriveDeps): DriveUploads {
         const prior = (await tx.parts(sessionId)).find(p => p.partNumber === input.partNumber);
         if (prior && (prior.sha256 !== input.sha256 || prior.bytes !== input.bytes)) fail('IDEMPOTENCY_MISMATCH');
         if (prior?.state === 'accepted') return { session: s, attempt: prior };
-        // The store checks the previous lease under the session lock before advancing the fence.
+        if (prior?.state === 'writing') fail('RECEIPT_PENDING');
         const attempt: StoredPart = { ...input, sessionId, state: 'writing', actualSha256: null, etag: null,
-          attemptFence: (prior?.attemptFence ?? 0) + 1 };
+          attemptFence: (prior?.attemptFence ?? 0) + 1, leaseUntil: iso(ctx.deadline + 2 * bounds.timeoutMs) };
         await tx.savePart(attempt, s.fence, prior?.attemptFence ?? null);
         return { session: s, attempt };
+      }, async tx => {
+        // Nobody knows whether the call of a lost attempt still writes. Only a new provider upload is safe from it.
+        const now = await tx.now();
+        return (await tx.parts(sessionId)).some(p => p.partNumber === input.partNumber && p.state === 'writing' &&
+          Date.parse(p.leaseUntil) <= now);
       });
+      const provider = { mayWrite: false };
       const timeout = AbortSignal.timeout(Math.max(0, ctx.deadline - deps.now()));
       const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeout]) : timeout;
       try {
-        const etag = await transfer({ ...deps, signal }, session, attempt, body);
+        const etag = await transfer({ ...deps, signal }, session, attempt, body, provider);
         return await using(ctx, sessionId, async (tx, s) => {
           current(tx, s);
           if (s.fence !== session.fence) fail('CONFLICT');
@@ -298,7 +307,8 @@ export function createDriveUploads(deps: DriveDeps): DriveUploads {
           return input;
         });
       } catch (error) {
-        if (attempt.state === 'writing') {
+        // After an uncertain answer the slot stays in writing, and the end of its lease ends the session.
+        if (attempt.state === 'writing' && !provider.mayWrite) {
           // A disconnect can also land between the provider response and acceptance.
           // A fresh read avoids overwriting an already committed or superseded attempt.
           const cleanup = { ...ctx, signal: undefined, deadline: deps.now() + bounds.timeoutMs };

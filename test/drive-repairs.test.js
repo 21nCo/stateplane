@@ -265,3 +265,35 @@ test('staging of an ended upload stays due until the provider has confirmed the 
   time += 86_400_000;
   assert.equal(await job(), 0);
 });
+
+test('a part is not written twice under one provider upload while the first call may still write', async () => {
+  for (const uncertain of [true, false]) {
+    let time = Date.now();
+    const f = setup({ now: () => time });
+    const { putPart } = f.multipart;
+    const { sessionId } = await f.open();
+    const part = () => f.drive.driveUploads.part(agent, spaceId, { collectionId, sessionId, idempotencyKey: 'test-part',
+      part: { partNumber: 1, bytes: data.length, sha256 }, body: new Blob([data]).stream() });
+    let calls = 0;
+    f.multipart.putPart = async (...args) => {
+      calls++;
+      if (uncertain) await new Response(args[3]).arrayBuffer();
+      throw new Error('connection lost');
+    };
+    await assert.rejects(part(), { code: 'PROVIDER_UNAVAILABLE' });
+    f.multipart.putPart = (...args) => { calls++; return putPart.apply(f.multipart, args); };
+    if (!uncertain) {
+      // The provider never got the last bytes, so it cannot have stored the part.
+      await part();
+      continue;
+    }
+    for (const wait of [0, 31_000, 28_000]) {
+      time += wait;
+      await assert.rejects(part(), { code: 'RECEIPT_PENDING' });
+    }
+    time += 32_000;
+    await assert.rejects(part(), { code: 'UPLOAD_EXPIRED' });
+    assert.equal(calls, 1);
+    assert.equal((await f.open('test-again')).state, 'open');
+  }
+});

@@ -208,7 +208,8 @@ test('upload state is private, fenced and accepted parts are immutable', async (
   assert.deepEqual(await run(tx => tx.opened('start', collectionId, sha256)), open);
   await assert.rejects(run(tx => tx.saveSession(open, 1)), { code: 'CONFLICT' });
   const part = { sessionId: 'upload', partNumber: 1, bytes: 1, sha256, actualSha256: null,
-    etag: null, state: 'writing', attemptFence: 1 };
+    etag: null, state: 'writing', attemptFence: 1,
+      leaseUntil: '9999-01-01T00:00:00.000Z' };
   await run(tx => tx.savePart(part, 2, null));
   await assert.rejects(run(tx => tx.saveSession({ ...open, state: 'completing', fence: 3 }, 2)),
     { code: 'UPLOAD_INCOMPLETE' });
