@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import { parseRevision } from '@stateplane/contracts';
 import { createRecord, mutateRecord, patchRecord, replaceRecord, replayRecord, tombstoneRecord,
   type AdmittedScope, type EngineTx, type ReceiptHandle } from '@stateplane/engine';
 import type { ConformanceScenario, EngineFixture } from '../conformance.js';
@@ -272,6 +273,103 @@ export const recordScenarios: readonly ConformanceScenario[] = [
       } finally { release(); }
       await done;
       assert.equal(revision, 1);
+    }
+  },
+  {
+    name: 'a mutation asked for on the ended handle undoes the admitted one that still finishes',
+    async run(f) {
+      let leaked!: EngineTx, release!: () => void, returned!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      const callback = new Promise<void>(resolve => { returned = resolve; });
+      const done = f.store.transaction(await f.admit('write'), async tx => {
+        leaked = tx;
+        void tx.mutation(() => gate).catch(() => {});
+        void mutateRecord(tx, f.collection, JSON.stringify(create('admitted'))).catch(() => {});
+        returned();
+      });
+      const undone = assert.rejects(done, { code: 'INVALID_ARGUMENT' });
+      try {
+        await Promise.race([callback, done]);
+        await new Promise(resolve => { setTimeout(resolve, 20); });
+        await assert.rejects(leaked.mutation(async () => {}), { code: 'INVALID_ARGUMENT' });
+      } finally { release(); }
+      await undone;
+      assert.equal(await count(f), 0);
+    }
+  },
+  {
+    name: 'a mutation inside a mutation is refused at once and undoes the transaction',
+    async run(f) {
+      const ended = { code: 'INVALID_ARGUMENT' };
+      let ran = false;
+      await assert.rejects(f.store.transaction(await f.admit('write'), async tx => {
+        await mutateRecord(tx, f.collection, JSON.stringify(create('before')));
+        await tx.mutation(async inner => {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const stuck = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new assert.AssertionError({ message: 'waits for itself' })), 5_000);
+          });
+          try { await assert.rejects(Promise.race([inner.mutation(async () => { ran = true; }), stuck]), ended); }
+          finally { clearTimeout(timer); }
+        });
+      }), ended);
+      assert.equal(ran, false);
+      assert.equal(await count(f), 0);
+    }
+  },
+  {
+    name: 'a callback that throws waits for its admitted mutations and keeps its own error',
+    async run(f) {
+      const abort = new Error('rollback'), order: string[] = [];
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      const done = f.store.transaction(await f.admit('write'), async tx => {
+        void tx.mutation(async inner => {
+          await gate;
+          await inner.policy([{ ...f.collection, capability: 'records:write' }]);
+          order.push('settled');
+          throw new Error('later');
+        }).catch(() => {});
+        throw abort;
+      }).finally(() => order.push('ended'));
+      const undone = assert.rejects(done, error => error === abort);
+      await new Promise(resolve => { setTimeout(resolve, 20); });
+      release();
+      await undone;
+      assert.deepEqual(order, ['settled', 'ended']);
+    }
+  },
+  {
+    name: 'the image before a change opens for the one record of a fresh receipt and never for a create',
+    async run(f) {
+      const ids = [(await write(f, create('one'))).ref.id, (await write(f, create('two'))).ref.id];
+      const look = async (operation: 'create' | 'patch', ...wanted: string[]) =>
+        f.store.transaction(await f.admit('write'), async tx => {
+          await tx.receipt({ operation, idempotencyKey: 'fresh' }, f.collection);
+          for (const id of wanted) seen.push((await tx.preimage({ ...f.collection, id }))?.ref.id);
+          await tx.compareAndSet({ ...f.collection, operation: 'patch', recordId: ids[1], expectedRevision: parseRevision(1),
+            expectedSchemaVersion: 1, canonicalData: '{"label":"other"}', indexes: [] });
+          seen.push('changed');
+        });
+      const seen: unknown[] = [], refused = { code: 'INVALID_ARGUMENT' };
+      await assert.rejects(look('create', ids[0]), refused);
+      assert.deepEqual(seen, []);
+      await assert.rejects(look('patch', ids[0], ids[1]), refused);
+      await assert.rejects(look('patch', ids[0]), refused);
+      assert.deepEqual(seen, [ids[0], ids[0]]);
+    }
+  },
+  {
+    name: 'the owner discovers the collection under any grant',
+    async run(f) {
+      const scope = await f.admit('read');
+      const scopes = scope.scopes.filter(item => item.capability === 'events:read');
+      assert.equal(scopes.length, 1);
+      await f.store.transaction({ ...scope, scopes }, async tx => {
+        const found = await tx.collection(f.collection);
+        assert.equal(found.definition.slug, f.collection.collectionId);
+        assert.deepEqual(await tx.collections(10), [found]);
+      });
     }
   },
   {

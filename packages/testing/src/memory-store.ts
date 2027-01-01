@@ -166,10 +166,10 @@ export class MemoryEngineStore implements EngineStore {
     recheck();
     const state = structuredClone(this.state);
     const { rows, receipts, events, cursors } = state;
-    const pending = new Set<string>(), deleting = new Set<string>();
+    const pending = new Map<string, ReceiptKey['operation']>(), deleting = new Set<string>();
     const finalizers: Array<(time: number) => void> = [];
     const replayed = new Set<Saved>();
-    let staged: Staged | undefined;
+    let staged: Staged | undefined, preimageId: string | undefined;
     let open = true, sealed = false, committed = false, failed = false, failure: unknown;
     // Keep the flag apart from the reason, which a callback may leave empty.
     function fail(error: unknown) { if (!failed) { failed = true; failure = error; } }
@@ -215,9 +215,6 @@ export class MemoryEngineStore implements EngineStore {
         spaceLifecycle: this.readOnly ? 'readOnly' as const : 'active' as const, collectionLifecycle: 'active' as const,
         currentUntil: this.credentialExpiresAt };
     };
-    function discover(ref: CollectionRef) {
-      return allows(ref, 'schema:write') || allows(ref, 'records:read') || allows(ref, 'records:write');
-    }
     const lookup = (ref: RecordRef) => live(rows.get(ref.id));
     function readable(ref: RecordRef) {
       requireAccess(ref, 'records:read');
@@ -252,13 +249,14 @@ export class MemoryEngineStore implements EngineStore {
     const inner: EngineTx = {
       scope: Object.freeze({ ...scope, credential: Object.freeze(scope.credential),
         scopes: Object.freeze(scope.scopes.map(item => Object.freeze(item))) }),
-      mutation,
+      mutation: () => perform(() => invalid('A mutation cannot wait for another one inside itself')),
       recheck: () => perform(recheck),
       policy: refs => perform(() => refs.map(policy)),
-      collection: ref => perform(() => discover(ref) ? structuredClone(state.collection) : denied()),
+      // recheck() admits only the owner, and the owner discovers the collection under any grant.
+      collection: ref => perform(() => sameCollection(ref) ? structuredClone(state.collection) : denied()),
       collections: (limit, after) => perform(() => {
         limitPage(limit);
-        return discover(target) && (after === undefined || compareUtf8(target.collectionId, after) > 0)
+        return (after === undefined || compareUtf8(target.collectionId, after) > 0)
           ? [structuredClone(state.collection)] : [];
       }),
       define: change => perform(() => {
@@ -266,11 +264,12 @@ export class MemoryEngineStore implements EngineStore {
         if (scope.mode !== 'write') denied();
         if (change.expectedVersion !== null && !validVersion(change.expectedVersion)) invalid();
         const previous = state.collection;
-        const definition = validateParsedDefinition(change.definition);
+        const definition = validateParsedDefinition(change.definition, change.expectedVersion === null ? undefined : Infinity);
         if (definition.slug !== target.collectionId || (change.expectedVersion === null && definition.version !== 1))
           throw new EngineError('SCHEMA_UNSUPPORTED');
         if (staged || change.expectedVersion !== previous.definition.version) throw new EngineError('SCHEMA_CONFLICT');
         compatibleParsed(previous.definition, definition);
+        validateParsedDefinition(definition); // The limit of indexed fields comes last.
         const pendingFields = declaredFields(definition.filterable, definition.sortable).filter(field => !previous.ready.includes(field));
         state.collection = { ...previous, definition, pending: pendingFields };
         state.versions.push(definition);
@@ -282,7 +281,9 @@ export class MemoryEngineStore implements EngineStore {
       }),
       preimage: ref => perform(() => {
         write(ref);
-        if (staged || !pending.size) malformed();
+        const changing = Array.from(pending.values()).some(operation => !operation.endsWith('create'));
+        if (staged || !changing || (preimageId ?? ref.id) !== ref.id) malformed();
+        preimageId = ref.id;
         return lookup(ref);
       }),
       byKey: key => perform(() => {
@@ -305,7 +306,7 @@ export class MemoryEngineStore implements EngineStore {
         }
         if (scope.mode !== 'write') throw new EngineError('SPACE_UNAVAILABLE');
         if (pending.has(id)) throw new EngineError('RECEIPT_PENDING');
-        pending.add(id);
+        pending.set(id, key.operation);
         return { state: 'new' as const };
       }),
       compareAndSet: change => perform(() => {
@@ -314,6 +315,7 @@ export class MemoryEngineStore implements EngineStore {
         if (change.expectedSchemaVersion !== state.collection.definition.version) throw new EngineError('SCHEMA_CONFLICT');
         const creating = change.operation === 'create', deletingRecord = change.operation === 'delete';
         const id = creating ? 'record-' + (rows.size + 1) : change.recordId;
+        if ((preimageId ?? id) !== id) malformed();
         const old = rows.get(id);
         const revision = creating ? parseRevision(1) : nextRevision(old?.record ?? null, change.expectedRevision);
         const external = creating && change.normalizedExternalKey !== undefined ? externalKey(change.normalizedExternalKey) : undefined;
@@ -376,7 +378,7 @@ export class MemoryEngineStore implements EngineStore {
             schemaVersion: record.schemaVersion, committedAt: receipt.committedAt });
           state.delivery.add(eventId);
         });
-        staged = undefined;
+        staged = preimageId = undefined;
         return handle(receipt, false);
       }),
       query: query => perform(() => {
@@ -426,13 +428,14 @@ export class MemoryEngineStore implements EngineStore {
     };
     // The callback's handle ends with the callback. Mutations admitted before that finish on the inner one.
     const tx = Object.fromEntries(Object.entries(inner).map(([name, member]) => [name,
-      name === 'mutation' || typeof member !== 'function' ? member : (...args: unknown[]) => sealed
+      name === 'mutation' ? mutation : typeof member !== 'function' ? member : (...args: unknown[]) => sealed
         ? Promise.reject(new EngineError('INVALID_ARGUMENT', 'Transaction ended'))
         : (member as (...args: unknown[]) => unknown)(...args)])) as unknown as EngineTx;
     try {
-      const result = await run(tx);
-      sealed = true;
-      await mutations;
+      let result: T;
+      // Also when the callback throws: its error wins, but only after the admitted mutations have settled.
+      try { result = await run(tx); }
+      finally { sealed = true; await mutations; }
       open = false;
       if (failed) throw failure;
       if (staged || pending.size || deleting.size) malformed();
@@ -444,7 +447,7 @@ export class MemoryEngineStore implements EngineStore {
       this.state = state;
       committed = true;
       return result;
-    } finally { sealed = true; open = false; }
+    } finally { open = false; }
   }
 }
 

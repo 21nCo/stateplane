@@ -12,12 +12,12 @@ test('aggregation and shared predicate paths call built-ins only through load-ti
 });
 
 test('the guard fails when a covered path calls a live built-in again, in any syntax', () => {
-  const index = sourceText('index.ts'), aggregations = sourceText('aggregations.ts'), sources = sourceText('sources.ts');
+  const index = sourceText('authority.ts'), aggregations = sourceText('aggregations.ts'), sources = sourceText('sources.ts');
   const commit = sourceText('commit-deadline.ts');
   const clock = 'const remaining=deadline-now();';
   const reintroduced = [
-    ['index.ts', index.replace('mapClear(this.reservedIdentities);', 'Reflect.apply(Map.prototype.clear, this.reservedIdentities, []);')],
-    ['index.ts', index.replace('append(params,predicate.value);', 'params.push(predicate.value);')],
+    ['authority.ts', index.replace('mapClear(this.reservedIdentities);', 'Reflect.apply(Map.prototype.clear, this.reservedIdentities, []);')],
+    ['authority.ts', index.replace('append(params,predicate.value);', 'params.push(predicate.value);')],
     ['aggregations.ts', aggregations.replace('const length = ownDescriptor(value, \'length\')!.value as number;',
       'const length = Object.getOwnPropertyDescriptor(value, \'length\')!.value as number;')],
     ['sources.ts', sources.replace('const end = until === undefined ? undefined : min(until, monotonicNow() + CLEANUP_CALL_MS);',
@@ -39,7 +39,7 @@ test('the guard fails when a covered path calls a live built-in again, in any sy
     ['sources.ts', sources.replace('return await fn(client);', 'return begun ? fn(client) : await fn(client);')],
     ['sources.ts', sources.replace('return await fn(client);', 'return (begun, fn(client) as Promise<T>);')],
     // A native-prefixed name that is not a plain reference to a built-in, in a whole module or beside named paths.
-    ['index.ts', index.replace('const nativeStringIncludes = String.prototype.includes;',
+    ['authority.ts', index.replace('const nativeStringIncludes = String.prototype.includes;',
       'const nativeStringIncludes = String.prototype.includes;\nconst nativeClock = () => Date.now();')],
     ['aggregations.ts', aggregations.replace('const nativeLowerCase = String.prototype.toLowerCase;',
       'const nativeLowerCase = String.prototype.toLowerCase;\nconst nativeClock = () => performance.now();')],
@@ -69,7 +69,7 @@ test('the guard fails when a covered path calls a live built-in again, in any sy
 test('the documented covered paths are exactly the guarded list', () => {
   assert.deepEqual(documentedCovered(), COVERED);
   const documented = documentedCovered();
-  documented['index.ts'] = documented['index.ts'].slice(1);
+  documented['authority.ts'] = documented['authority.ts'].slice(1);
   assert.notDeepEqual(documented, COVERED, 'an entry missing from the docs fails');
   assert.notDeepEqual(documentedCovered(), { ...COVERED, 'schema.ts': COVERED['schema.ts'].slice(1) }, 'an entry missing from the list fails');
 });
