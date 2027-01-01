@@ -288,7 +288,12 @@ export const recordScenarios: readonly ConformanceScenario[] = [
         const waiting = assert.rejects(f.store.transaction(scope, other =>
           mutateRecord(other, f.collection, JSON.stringify(patch(id, 'waiting')))), { code: 'RATE_LIMITED' });
         await clock.advance(1_000);
-        await waiting;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        // A store without the bound would wait for this callback, which waits for it.
+        const stuck = new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new assert.AssertionError({ message: 'still waiting after its deadline' })), 5_000);
+        });
+        try { await Promise.race([waiting, stuck]); } finally { clearTimeout(timer); }
       });
       assert.equal((await record(f, id))?.canonicalData, '{"label":"holder"}');
       assert.equal((await write(f, patch(id, 'waiting', 2))).replayed, false);
