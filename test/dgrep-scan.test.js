@@ -79,12 +79,13 @@ export async function seed(store, spaceId, extraFile) {
       partBytes: 5 * 1024 ** 2, partCount: 1, stagingKey: spaceId + '/' + sessionId, providerUploadId: null,
       expiresAt: new Date(Date.now() + 60_000).toISOString(), updatedAt: timestamp, state: 'opening',
       fence: 1, result: null, idempotencyKey: sessionId, requestDigest: sha256,
-      lockDigest: null, attempts: 0, failureCode: null
+      lockDigest: null, attempts: 0, failureCode: null, cleanedAt: null
     };
     await tx.saveSession(opening, null);
     const open = { ...opening, state: 'open', fence: 2, providerUploadId: 'test-provider-upload' };
     await tx.saveSession(open, 1);
-    const part = { sessionId, partNumber: 1, sha256, bytes, actualSha256: null, etag: null, attemptFence: 1, state: 'writing' };
+    const part = { sessionId, partNumber: 1, sha256, bytes, actualSha256: null, etag: null, attemptFence: 1, state: 'writing',
+      leaseUntil: '9999-01-01T00:00:00.000Z' };
     await tx.savePart(part, 2, null);
     await tx.savePart({ ...part, state: 'accepted', actualSha256: sha256, etag: 'test-etag' }, 2, 1);
     await tx.saveSession({ ...open, state: 'completing', fence: 3 }, 2);
