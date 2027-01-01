@@ -72,6 +72,12 @@ test('a definition for another collection is unsupported before its version is c
   await assert.rejects(define(7), { code: 'SCHEMA_CONFLICT' });
   for (const version of [0, -1, 1.5]) await assert.rejects(define(version), { code: 'INVALID_ARGUMENT' });
   await assert.rejects(define(1, { unique: [] }), { code: 'SCHEMA_BREAKING' });
+  const many = Array.from({ length: 16 }, (_, i) => 'extra' + i);
+  const wide = { filterable: ['tag', ...many], schema: { ...definition.schema, properties:
+    { ...definition.schema.properties, ...Object.fromEntries(many.map(name => [name, { type: 'string' }])) } } };
+  await assert.rejects(define(7, wide), { code: 'SCHEMA_CONFLICT' });
+  await assert.rejects(define(1, { ...wide, unique: [] }), { code: 'SCHEMA_BREAKING' });
+  await assert.rejects(define(1, wide), { code: 'SCHEMA_UNSUPPORTED' });
   assert.equal((await define(1)).definition.version, 2);
 });
 
@@ -86,7 +92,7 @@ test('an event reader resumes after a long pause and after a schema revision', a
   assert.deepEqual((await poll(nextCursor)).events.map(event => event.recordId), [second.ref.id]);
 });
 
-test('the write grant reads a record only while a mutation is being prepared', async () => {
+test('the write grant opens the preimage of a change and no other read of a record', async () => {
   const { store, target, create } = fixture();
   const { ref: { id } } = await create('saved', 'one');
   const scope = await store.admit('write');
@@ -118,9 +124,12 @@ const broken = {
       inner.transaction({ ...scope, scopes: (await fixture.admit(scope.mode)).scopes }, run) }),
     fails: ['every operation needs its own grant and discloses nothing without it']
   },
-  'checks no grant for a projection or an endpoint': {
-    store: changes(() => ({ projection: async () => ({ revision: 1, generation: 1, state: 'pending', failureCode: null }),
-      endpoints: async refs => refs.map(ref => ({ ...ref, revision: 1 })) })),
+  'checks no grant for a projection': {
+    store: changes(() => ({ projection: async () => ({ revision: 1, generation: 1, state: 'pending', failureCode: null }) })),
+    fails: ['every operation needs its own grant and discloses nothing without it']
+  },
+  'checks no grant for an endpoint': {
+    store: changes(() => ({ endpoints: async refs => refs.map(ref => ({ ...ref, revision: 1 })) })),
     fails: ['every operation needs its own grant and discloses nothing without it']
   },
   'stamps receipts when the transaction starts': {
