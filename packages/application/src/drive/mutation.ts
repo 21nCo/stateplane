@@ -140,10 +140,17 @@ export function snapshotDriveScope(input: DriveScope): DriveScope {
   return Object.freeze({ spaceId, deadline, mode, signal, credential, access });
 }
 
-const effects = new Set<keyof DriveTx>([
-  'enqueue', 'saveRoot', 'saveNode', 'appendHistory', 'appendVersion', 'finishVersion', 'saveReceipt',
-  'appendEvent', 'acquire', 'bindLock', 'release', 'saveScratch', 'saveSession', 'savePart', 'saveBlob', 'saveManifest'
-]);
+type Method = Exclude<keyof DriveTx, 'scope'>;
+/** Every method of the transaction, and whether it writes. A method missing here does not compile. */
+const writes: Readonly<Record<Method, boolean>> = {
+  now: false, require: false, recheck: false, allows: false, roots: false, root: false, assertRootNameFree: false,
+  node: false, child: false, list: false, ancestors: false, subtree: false, checkPaths: false, nodeHistory: false,
+  rootHistory: false, version: false, versions: false, receipt: false, feed: false, lock: false, scratch: false,
+  opened: false, session: false, parts: false, blob: false, referenced: false, manifest: false,
+  enqueue: true, saveRoot: true, saveNode: true, appendHistory: true, appendVersion: true, finishVersion: true,
+  saveReceipt: true, appendEvent: true, acquire: true, bindLock: true, release: true, saveScratch: true,
+  saveSession: true, savePart: true, saveBlob: true, saveManifest: true
+};
 
 type Image = DriveNode | DriveRoot;
 const imageKey = (image: Image) => JSON.stringify([image.collectionId, 'nodeId' in image ? image.nodeId : null, image.revision]);
@@ -164,7 +171,7 @@ function driveFacts() {
     JSON.stringify([node.collectionId, node.nodeId, version]);
 
   return {
-    record(name: keyof DriveTx, args: unknown[], result: unknown) {
+    record(name: Method, args: unknown[], result: unknown) {
       const first = args[0];
       switch (name) {
         case 'saveRoot': case 'saveNode': {
@@ -255,9 +262,9 @@ export async function runDriveTransaction<T>(raw: DriveTx, run: (tx: DriveTx) =>
   let sealed = false;
   let failure: { error: unknown } | undefined;
 
-  function guard(name: keyof DriveTx, [first, second]: unknown[]) {
+  function guard(name: Method, [first, second]: unknown[]) {
     const { mode, readOnly, owner } = raw.scope;
-    if (effects.has(name) && (mode === 'read' || readOnly)) fail('SPACE_UNAVAILABLE');
+    if (writes[name] && (mode === 'read' || readOnly)) fail('SPACE_UNAVAILABLE');
     if (name === 'roots' || name === 'now' || name === 'require' || name === 'recheck' || name === 'allows') return;
     if (name === 'receipt' || name === 'saveReceipt') {
       const intent = first as DriveIntent;
@@ -290,7 +297,7 @@ export async function runDriveTransaction<T>(raw: DriveTx, run: (tx: DriveTx) =>
         fail('FORBIDDEN');
     } else if (name === 'feed' || name === 'versions' || name === 'list' || name === 'nodeHistory' || name === 'scratch') {
       if (!allowed.some(g => g.capability === 'files:read')) fail('FORBIDDEN');
-    } else if (effects.has(name) || ['session','parts','opened'].includes(name)) {
+    } else if (writes[name] || ['session','parts','opened'].includes(name)) {
       const admin = (name === 'appendEvent' && (first as NewDriveEvent).nodeId === null) ||
         (name === 'appendHistory' && ref.snapshot && !('nodeId' in ref.snapshot));
       if (!allowed.some(g => g.capability === (admin ? 'files:admin' : 'files:write'))) fail('FORBIDDEN');
@@ -301,8 +308,7 @@ export async function runDriveTransaction<T>(raw: DriveTx, run: (tx: DriveTx) =>
 
   // Capture a guarded method even when destructured. A swallowed rejection poisons the transaction.
   const tx = { scope: raw.scope } as DriveTx;
-  for (const name of Object.keys(raw) as (keyof DriveTx)[]) {
-    if (name === 'scope') continue;
+  for (const name of Object.keys(writes) as Method[]) {
     const call = raw[name];
     const guarded = (...input: unknown[]) => {
       if (sealed) return Promise.reject(new TransportFailure('CONFLICT'));

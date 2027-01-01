@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { createDriveDeps, createDriveServices, TransportFailure } from '../packages/application/dist/index.js';
+import { createDriveDeps, createDriveServices, runDriveTransaction, TransportFailure } from '../packages/application/dist/index.js';
 import { verifyUpload } from '../packages/application/dist/drive/verify.js';
 import { createMemoryMultipart, MemoryBlobStore } from '../packages/storage/dist/index.js';
 import { createMemoryDriveStore } from '../packages/testing/dist/index.js';
@@ -143,4 +143,20 @@ test('a receipt of a rename, move, delete or restore names the content only for 
       assert.deepEqual(replay, { ...first, replayed: true });
     }
   }
+});
+
+test('a transaction offers the methods of the contract, also when a store keeps them on a class', async () => {
+  class Raw {
+    scope = { mode: 'read', access: [], readOnly: false, owner: true };
+    helper = async () => 'private';
+    async now() { return 7; }
+    async recheck() {}
+    async saveNode() {}
+  }
+  await runDriveTransaction(new Raw(), async tx => {
+    assert.equal(await tx.now(), 7);
+    assert.equal(tx.helper, undefined);
+  }, async () => {});
+  await assert.rejects(runDriveTransaction(new Raw(), tx => tx.saveNode({ collectionId }, null), async () => {}),
+    { code: 'SPACE_UNAVAILABLE' });
 });
