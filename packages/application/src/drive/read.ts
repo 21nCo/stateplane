@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import { resolveDownloadRange } from '@filefn/server/range';
 import type { NodeRef, VerifiedCredential } from '@stateplane/contracts';
+import { checkedBody } from '../blobs.js';
 import { TransportFailure } from '../errors.js';
 import { driveScope } from './deps.js';
 import type { DriveDeps } from './deps.js';
@@ -25,21 +25,9 @@ async function readWhole(deps: DriveDeps, blob: DriveBlob): Promise<ReadableStre
     if (deps.signal?.aborted) throw new TransportFailure('BACKPRESSURE');
     throw new TransportFailure('DIGEST_MISMATCH');
   }
-  const hash = createHash('sha256');
-  let remaining = blob.bytes;
-  return content.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      if (deps.signal?.aborted) throw new TransportFailure('BACKPRESSURE');
-      remaining -= chunk.byteLength;
-      if (remaining < 0) throw new TransportFailure('DIGEST_MISMATCH');
-      hash.update(chunk);
-      controller.enqueue(chunk);
-    },
-    flush() {
-      if (deps.signal?.aborted) throw new TransportFailure('BACKPRESSURE');
-      if (remaining !== 0 || hash.digest('hex') !== blob.sha256) throw new TransportFailure('DIGEST_MISMATCH');
-    }
-  }));
+  return checkedBody(content.body, blob, () => new TransportFailure('DIGEST_MISMATCH'), () => {
+    if (deps.signal?.aborted) throw new TransportFailure('BACKPRESSURE');
+  });
 }
 
 export function createDriveRead(deps: DriveDeps): Pick<DriveServices, 'read' | 'versions'> {

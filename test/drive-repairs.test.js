@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { createDriveDeps, createDriveServices, runDriveTransaction, TransportFailure } from '../packages/application/dist/index.js';
+import { checkedBody, createDriveDeps, createDriveServices, runDriveTransaction, TransportFailure } from '../packages/application/dist/index.js';
 import { verifyUpload } from '../packages/application/dist/drive/verify.js';
 import { createMemoryMultipart, MemoryBlobStore } from '../packages/storage/dist/index.js';
 import { createMemoryDriveStore } from '../packages/testing/dist/index.js';
@@ -319,4 +319,13 @@ test('after an unknown commit the session names the provider upload, whether it 
       access: [{ collectionId, capability: 'files:write' }] }, tx => tx.session(sessionId));
     assert.deepEqual([session.providerUploadId, aborts], [uploadId, 0]);
   }
+});
+
+test('one check of length and digest passes a body through or errors it', async () => {
+  const run = (bytes, hash, check) => new Response(checkedBody(new Blob([data]).stream(), { bytes, sha256: hash },
+    () => new Error('corrupt'), check)).text();
+  assert.equal(await run(data.length, sha256), 'content');
+  for (const bad of [[data.length - 1, sha256], [data.length + 1, sha256], [data.length, '0'.repeat(64)]])
+    await assert.rejects(run(...bad), /corrupt/);
+  await assert.rejects(run(data.length, sha256, () => { throw new Error('stopped'); }), /stopped/);
 });

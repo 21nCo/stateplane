@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import pg from 'pg';
-import { BlobWriteError, checkExtraction, classifyError, ExtractionError, extractionBounds, parserFor } from '@stateplane/application';
+import { BlobWriteError, checkedBody, checkExtraction, classifyError, ExtractionError, extractionBounds, parserFor } from '@stateplane/application';
 import type { BlobStore, ExtractionSegment, TextExtraction, TextParser } from '@stateplane/application';
 import type { Capability, VerifiedCredential } from '@stateplane/contracts';
 import { commitBeforeDeadline, CommitNotSentDeadlineExceeded } from './commit-deadline.js';
@@ -406,18 +406,8 @@ function utf8Checked(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Arra
 }
 /** Pass stored bytes through, erroring the stream if they differ from the recorded digest or size. */
 function verified(body: ReadableStream<Uint8Array>, sha256: string, bytes: number): ReadableStream<Uint8Array> {
-  const hash = createHash('sha256');
-  let seen = 0;
-  const corrupt = () => new AuthorityError('PROVIDER_UNAVAILABLE', 'Original bytes failed verification', undefined, false);
-  return body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      seen += chunk.byteLength;
-      if (seen > bytes) throw corrupt();
-      hash.update(chunk);
-      controller.enqueue(chunk);
-    },
-    flush() { if (seen !== bytes || hash.digest('hex') !== sha256) throw corrupt(); }
-  }));
+  return checkedBody(body, { bytes, sha256 },
+    () => new AuthorityError('PROVIDER_UNAVAILABLE', 'Original bytes failed verification', undefined, false));
 }
 const failureCodes: Record<BlobWriteError['reason'], string> = {
   length: 'length_mismatch', digest: 'digest_mismatch', content: 'content_rejected',
