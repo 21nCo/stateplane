@@ -29,6 +29,24 @@ test('grep excerpts include a literal or regex match crossing the byte boundary'
   }
 });
 
+test('a regex excerpt contains the whole match and not only its first accepted character', { timeout: 5_000 }, async () => {
+  const cases = [
+    ['x'.repeat(510) + 'aaa', 'a+', 'aaa'],
+    ['x'.repeat(510) + 'aaa' + 'x'.repeat(600) + 'aaaa', 'a+', 'aaa' + 'x'.repeat(509)],
+    ['x'.repeat(510) + 'abbc', 'ab*c?', 'abbc'],
+    ['x'.repeat(10) + 'a'.repeat(600), 'a+', 'a'.repeat(512)],
+    ['x'.repeat(513) + 'aaa', 'a*', 'x'.repeat(512)],
+    ['x'.repeat(510) + 'aaa', 'a+$', 'aaa']
+  ];
+  for (const [index, [line, pattern, excerpt]] of cases.entries()) {
+    const spaceId = 'test-grep-whole-match-' + index;
+    const store = memory(spaceId);
+    const { scan } = setup(store, spaceId, await seed(store, spaceId, line));
+    const { matches } = await scan({ parentId, mode: 'regex', pattern }, { fileBytes: 2048 });
+    assert.deepEqual(matches.map(match => match.excerpt), [excerpt], pattern);
+  }
+});
+
 test('a zero-width end match shows the end of a long line on character boundaries', { timeout: 5_000 }, async () => {
   const { matches: [match] } = await scan({ parentId, mode: 'regex', pattern: '$' }, { fileBytes: 1024 });
   assert.ok(match.excerpt.endsWith('😀needle END'));

@@ -122,3 +122,77 @@ test('grep detects changed blob bytes with the same size and stored checksum', {
   } } }));
   await assert.rejects(drive.grep(agent, spaceId, request), { code: 'DIGEST_MISMATCH' });
 });
+
+test('grep counts only skipped files that the final check still finds in the folder', { timeout: 5_000 }, async t => {
+  // The first case has a match and skipped files, the others only skipped files.
+  for (const [name, pattern, change] of [['revoke with a match', 'HIT', 'revoke'], ['revoke', 'ABSENT', 'revoke'],
+    ['stall', 'ABSENT', 'stall'], ['move', 'ABSENT', 'move']]) await t.test(name, async () => {
+    const spaceId = 'test-grep-skipped-' + name.replaceAll(' ', '-');
+    const store = memory(spaceId);
+    const fixture = await seed(store, spaceId);
+    const drive = createDriveServices(createDriveDeps({ store, blobs: {}, multipart: {} }));
+    const move = (nodeId, expectedRevision, parentId) => drive.mutate(owner, spaceId, { op: 'move', collectionId, nodeId,
+      name: nodeId, expectedRevision, idempotencyKey: `test-move-${nodeId}-${expectedRevision}`,
+      to: { collectionId, parentId } });
+    for (const id of ['first', 'large', 'nul', 'wrong-mime']) await move(id, 1, 'a');
+    let release;
+    const stalled = new Promise(resolve => { release = resolve; });
+    let scanned;
+    let changed = false;
+    const wrapped = { ...store, async transaction(scope, run) {
+      // The final check is the first transaction with its own signal after the scan started.
+      scanned ??= scope.signal;
+      if (scope.signal !== scanned && !changed) {
+        changed = true;
+        if (change === 'revoke') store.revoke(agent.credentialId);
+        else if (change === 'stall') await stalled;
+        else await move('large', 2, null);
+      }
+      return store.transaction(scope, run);
+    } };
+    try {
+      const { scan, read } = setup(wrapped, spaceId, fixture);
+      const expected = change === 'move' ? { ...empty, skipped: 2 } : empty;
+      const result = await scan({ parentId: 'a', pattern }, { timeoutMs: 1_000 }, async (...args) =>
+        ({ ...await read(...args), revision: args[2].nodeId === 'inner' ? 1 : 2 }));
+      assert.deepEqual(result, expected);
+      assert.equal(changed, true);
+    } finally { release(); }
+  });
+});
+
+test('grep gives a read error only for a file that is still in the folder', { timeout: 5_000 }, async t => {
+  const failure = code => Object.assign(new Error('test read error for inner'), { code });
+  for (const stage of ['open', 'stream']) for (const change of ['none', 'move', 'revoke', 'stall'])
+    await t.test(`${stage} ${change}`, async () => {
+      const spaceId = `test-grep-error-${stage}-${change}`;
+      const store = memory(spaceId);
+      const fixture = await seed(store, spaceId);
+      const drive = createDriveServices(createDriveDeps({ store, blobs: {}, multipart: {} }));
+      let release;
+      const stalled = new Promise(resolve => { release = resolve; });
+      let failed = false;
+      const wrapped = { ...store, async transaction(scope, run) {
+        if (failed && change === 'stall') await stalled;
+        return store.transaction(scope, run);
+      } };
+      const { scan, read } = setup(wrapped, spaceId, fixture);
+      const error = failure('DIGEST_MISMATCH');
+      const pending = scan({ parentId: 'a' }, { timeoutMs: 400 }, async (...args) => {
+        const content = await read(...args);
+        await content.body.cancel();
+        if (change === 'move') await drive.mutate(owner, spaceId, { op: 'move', collectionId, nodeId: 'inner', name: 'inner',
+          expectedRevision: 1, idempotencyKey: 'test-move-inner', to: { collectionId, parentId: null } });
+        if (change === 'revoke') store.revoke(agent.credentialId);
+        failed = true;
+        if (stage === 'open') throw error;
+        return { ...content, body: new ReadableStream({ start(controller) { controller.error(error); } }) };
+      });
+      try {
+        if (change === 'none') await assert.rejects(pending, caught => caught === error);
+        // Without access the whole search is refused, as it is before any file is read.
+        else if (change === 'revoke') await assert.rejects(pending, caught => caught !== error && caught.code !== error.code);
+        else assert.deepEqual(await pending, empty);
+      } finally { release(); }
+    });
+});
