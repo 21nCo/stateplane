@@ -105,7 +105,8 @@ export interface DriveLocks {
   acquire(a: VerifiedCredential, s: string, target: LockTarget, seconds?: number): Promise<{
     lockToken: string; expiresAt: string; baseRevision: number | null;
   }>;
-  /** Extend the matching live lease without changing its original CAS precondition. */
+  /** Extend the matching live lease. This does not change its base revision. Each save of the node under the lock does:
+   * it moves the base to the new revision, so the revision returned here can be later than the one of acquire. */
   refresh(a: VerifiedCredential, s: string, target: LockTarget, lockToken: string, seconds?: number): Promise<{
     expiresAt: string; baseRevision: number | null;
   }>;

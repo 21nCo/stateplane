@@ -60,7 +60,9 @@ export interface DriveTx extends JobPort {
    * without exposing a colliding entry. The reserved backing name is never a public path. */
   assertRootNameFree(nameKey: string, except?: NodeRef | { collectionId: string }): Promise<void>;
   /** Create includes the fixed version and Drive collection identity. Renames never change that identity.
-   * A delete meets every live lock in the collection as saveNode says for a folder. */
+   * A live save runs assertRootNameFree and checkPaths for the whole live tree itself, also on rename and restore.
+   * A delete fails VERSION_PENDING while any upload of the collection is pending, and meets every live lock in the
+   * collection as saveNode says for a folder. */
   saveRoot(root: DriveRoot, expectedRevision: number | null): Promise<void>;
   /** Require a live root and ancestor chain for every ID, history and version read.
    * Deleted mode selects only direct tombstones eligible for authorized restore. */
@@ -81,7 +83,16 @@ export interface DriveTx extends JobPort {
    * from verified references, then tombstones the source atomically.
    * A delete fails LOCKED while another credential holds a live lock on the node, on a node below it or on a free name
    * below it. Start from the live locks of the collection and walk up, so that the size of the tree does not matter.
-   * Locks of the same credential do not stop it. */
+   * Locks of the same credential do not stop it.
+   * The callers rely on these checks and do not make them all themselves, so every save makes them in this transaction:
+   * - Paths: a live save checks depth and bytes of its own path and of every live descendant, as checkPaths does. This
+   *   includes create, rename and restore. The root name counts, except for the reserved root.
+   * - Reserved root: it holds only files at its top. The name of a live one must be free as assertRootNameFree says,
+   *   otherwise ALREADY_EXISTS.
+   * - Pending uploads: VERSION_PENDING for a new head version while the head is pending, and for a delete while an
+   *   upload to the node or below it is pending.
+   * - Lock revision: a live lock on the node with the revision before this save as its base gets the new revision as
+   *   its base, whoever saves. The holder can then refresh, check and write again with the same token. */
   saveNode(node: DriveNode, expectedRevision: number | null): Promise<void>;
   /** Record one immutable post-image per changed revision, including every node of a copied tree. */
   appendHistory(entry: DriveHistory<DriveNode | DriveRoot>): Promise<void>;
