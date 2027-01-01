@@ -1275,7 +1275,7 @@ function correctionRequest(request: unknown): { baseVersion: number; output: Tex
   return { baseVersion: input.baseVersion as number, output: { content: input.content, sourceOffsets } };
 }
 
-// sources.js loads inside index.js's export list, so it cannot subclass at module load.
+// Tagged with a symbol rather than subclassed; callers see a plain AuthorityError.
 const duplicate = Symbol('duplicate source');
 const duplicateSource = () => Object.assign(new AuthorityError('IDEMPOTENCY_MISMATCH',
   'A source with this identity already exists', undefined, false), { [duplicate]: true });
