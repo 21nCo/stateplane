@@ -299,6 +299,24 @@ test('a part is not written twice under one provider upload while the first call
   }
 });
 
+test('a part ends at its deadline when the store took the whole body and never answers', async () => {
+  const f = setup({ bounds: { timeoutMs: 300 } });
+  const { sessionId } = await f.open();
+  const part = () => f.drive.driveUploads.part(agent, spaceId, { collectionId, sessionId, idempotencyKey: 'test-part',
+    part: { partNumber: 1, bytes: data.length, sha256 }, body: new Blob([data]).stream() });
+  let taken = 0, answer;
+  f.multipart.putPart = async (...args) => {
+    taken += (await new Response(args[3]).arrayBuffer()).byteLength;
+    return new Promise(resolve => { answer = resolve; });
+  };
+  const late = new Promise((_, reject) => setTimeout(reject, 3000, new Error('waited past the deadline')).unref());
+  await assert.rejects(Promise.race([part(), late]), { code: 'BACKPRESSURE' });
+  assert.equal(taken, data.length);
+  // The store may still have taken it, also when its answer comes late.
+  answer({ partNumber: 1, etag: 'test-late' });
+  await assert.rejects(part(), { code: 'RECEIPT_PENDING' });
+});
+
 test('after an unknown commit the session names the provider upload, whether it landed or was rolled back', async () => {
   for (const landed of [true, false]) {
     const f = setup();

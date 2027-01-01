@@ -1699,8 +1699,8 @@ export class SourceUploadReconciler {
     let [cursor, after] = sweepPosition(checkpoint);
     let refused = false;
     const page = await within(until, () => blobs.listPrefix('', limit, cursor || undefined)).catch((error: unknown) => {
-      // Time that ran out says nothing about the cursor. Any other failure could repeat on every pass.
-      if (!cursor || error instanceof CleanupTimeout) throw error;
+      // R2 answers 10023 to a cursor it cannot read. Every other failure says nothing about the cursor, so it stays.
+      if (!cursor || !/\(10023\)|cursor is not valid/.test(String(error))) throw error;
       refused = true;
       cursor = after = '';
       return within(until, () => blobs.listPrefix('', limit));

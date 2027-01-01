@@ -9,7 +9,7 @@ export function createMultipart(adapter: R2StorageAdapter): ProxyMultipart {
   return { ...multipart, async abort(key, uploadId) {
     try { await multipart.abort(key, uploadId); }
     catch (error) {
-      // R2 answers 10024 (NoSuchUpload) for an upload that was completed or aborted before. Nothing is left to abort.
+      // R2 accepts a second abort, and answers 10024 (NoSuchUpload) for an upload it does not know. Nothing is left to abort.
       if (!/\(10024\)|NoSuchUpload/.test(String(error))) throw error;
     }
   } };
