@@ -37,18 +37,22 @@ export function createDriveRead(deps: DriveDeps): Pick<DriveServices, 'read' | '
    * A newer version does not void the read. */
   async function confirmed(access: DriveScope, ref: NodeRef, generation: number, number: number, sha256: string,
     body: ReadableStream<Uint8Array>): Promise<ReadableStream<Uint8Array>> {
+    const cancel = () => { void body.cancel().catch(() => {}); };
+    access.signal?.addEventListener('abort', cancel, { once: true });
     try {
+      if (access.signal?.aborted) throw new TransportFailure('BACKPRESSURE');
       await deps.store.transaction(access, async tx => {
         if (tx.scope.placementGeneration !== generation) throw new TransportFailure('STALE_PLACEMENT');
         const version = await tx.version(ref, number);
         if (!version) throw new TransportFailure('NOT_FOUND');
         if (version.state !== 'verified' || version.sha256 !== sha256) throw new TransportFailure('DIGEST_MISMATCH');
       });
+      if (access.signal?.aborted) throw new TransportFailure('BACKPRESSURE');
       return body;
     } catch (error) {
-      void body.cancel().catch(() => {});
+      cancel();
       throw error;
-    }
+    } finally { access.signal?.removeEventListener('abort', cancel); }
   }
   return {
     async read(a, s, n, options) {

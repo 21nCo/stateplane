@@ -6,6 +6,11 @@ export const driveBounds = Object.freeze({
   wholeFileBytes: 25 * MiB, partBytes: 16 * MiB, minPartBytes: 5 * MiB, maxParts: 10_000,
   chunkBytes: MiB, mcpRequestBytes: 4 * MiB, mcpContentBytes: 2 * MiB, lockSeconds: 600
 });
+/** Charge skipped files against the scan limit. Stop at the first exhausted budget and report incomplete. */
+export const grepBounds = Object.freeze({
+  fileBytes: 5 * MiB, files: 100, bytes: 25 * MiB, matches: 100, patternBytes: 1_024,
+  excerptBytes: 512, timeoutMs: 5_000
+});
 
 export interface NodeRef { collectionId: string; nodeId: string }
 export interface Parent { collectionId: string; parentId: string | null }
@@ -62,3 +67,13 @@ export interface UploadStatus {
   bytes: number; sha256: string; mimeType: string; partBytes: number; partCount: number; parts: UploadPart[];
   result: (NodeRef & { version: number }) | null;
 }
+
+export interface GrepRequest extends Parent {
+  pattern: string; mode: 'literal' | 'regex'; multiline?: boolean;
+  /** Fold case for ASCII letters A–Z only. */
+  ignoreCase?: boolean;
+}
+/** Paths are collection-relative, lines one-based. Scan verified UTF-8 text/*, application/json and application/xml. */
+export interface GrepMatch extends NodeRef { path: string; line: number; excerpt: string; version: number }
+/** Matches and skipped count only files confirmed at the end. Without that check both are empty and complete is false. */
+export interface GrepResult { matches: GrepMatch[]; skipped: number; complete: boolean }

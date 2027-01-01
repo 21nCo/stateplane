@@ -1,3 +1,4 @@
+import { grepBounds } from '@stateplane/contracts';
 import { TransportFailure } from '../errors.js';
 import { defaultDriveBounds } from './deps.js';
 import type { Command, DriveDeps, DriveOptions } from './deps.js';
@@ -13,6 +14,7 @@ import { createDriveFeed } from './feed.js';
 import { createDriveLocks } from './locks.js';
 import { createDriveUploads } from './uploads.js';
 import { failStalledUploads, verifyUpload } from './verify.js';
+import { createDriveGrep } from './grep.js';
 
 function invalid(): never { throw new TransportFailure('INVALID_ARGUMENT'); }
 
@@ -21,8 +23,11 @@ export function createDriveDeps(options: DriveOptions): DriveDeps {
   if (!('seal' in cursors && 'open' in cursors && typeof cursors.seal === 'function' &&
     typeof cursors.open === 'function')) invalid();
   const bounds = Object.freeze({ ...defaultDriveBounds, ...options.bounds });
-  for (const n of Object.values(bounds))
+  const scan = Object.freeze({ ...grepBounds, ...options.grepBounds });
+  for (const n of [...Object.values(bounds), ...Object.values(scan)])
     if (!Number.isSafeInteger(n) || n <= 0) invalid();
+  for (const key of Object.keys(grepBounds) as (keyof typeof grepBounds)[])
+    if (scan[key] > grepBounds[key]) invalid();
   if (bounds.chunkBytes !== defaultDriveBounds.chunkBytes || bounds.minPartBytes < defaultDriveBounds.minPartBytes ||
     bounds.partBytes < bounds.minPartBytes || bounds.maxParts > defaultDriveBounds.maxParts) invalid();
   const hooks: DriveDeps['hooks'] = { withDriveMutation, assertDriveLocks, appendDriveEvent,
@@ -31,7 +36,7 @@ export function createDriveDeps(options: DriveOptions): DriveDeps {
   const deps: DriveDeps = Object.freeze({
     ...options, cursors: cursors as DriveDeps['cursors'], now: options.now ?? Date.now,
     id: options.id ?? (() => crypto.randomUUID()), token: options.token ?? (() => crypto.randomUUID()),
-    hooks: Object.freeze(hooks), bounds
+    hooks: Object.freeze(hooks), bounds, grepBounds: scan
   });
   return deps;
 }
@@ -110,6 +115,7 @@ export function createDriveServices(deps: DriveDeps): DriveServices {
   const reads = createDriveRead(deps);
   return Object.freeze({
     ...createDriveRoots(deps), list, stat, resolve, mutate, write: files.write, ...reads,
-    changes: createDriveFeed(deps), ...createDriveLocks(deps), driveUploads: createDriveUploads(deps)
+    changes: createDriveFeed(deps), ...createDriveLocks(deps), driveUploads: createDriveUploads(deps),
+    grep: createDriveGrep(deps)
   });
 }

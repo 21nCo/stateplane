@@ -33,6 +33,8 @@ The isolated Postgres service binds only `127.0.0.1:55432` and uses the `statepl
 
 ## Package ownership
 
+The application-level Drive search option `ignoreCase` folds ASCII letters A–Z only in both literal and regex mode.
+
 | Path | Responsibility |
 | --- | --- |
 | `packages/contracts` | Public generic IDs, capabilities and envelopes; browser-safe |
