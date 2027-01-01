@@ -16,10 +16,14 @@ export function snapshotPayload(value:unknown,key:string,detectProxy?:ProxyDetec
     // Keep an invalid object-shaped patch as invalid JSON so payload
     // validation, after authorization and replay lookup, reports
     // SCHEMA_INVALID. Preserve a non-object set for shape validation.
-    return key==='set' && !detectProxy?.(value) && value !== null && typeof value==='object' && !Array.isArray(value)
+    return key==='set' && objectShaped(value)
       ? Object.defineProperty(Object.create(null),'invalid',{value:undefined,enumerable:true})
       : undefined;
   }
+}
+/** A live proxy counts by its target, as in Postgres. A revoked one has no shape and makes isArray throw. */
+function objectShaped(value:unknown):boolean {
+  try { return value !== null && typeof value==='object' && !Array.isArray(value); } catch { return false; }
 }
 /** Copy an own data member without retaining caller-owned objects or accessors. */
 export function snapshotEnvelopeMember(input:object,fixed:Record<string,unknown>,key:PropertyKey,detectProxy?:ProxyDetector):boolean {
@@ -78,7 +82,6 @@ export function prepareCanonicalFields(fields:Record<string,unknown>,operation:R
     fields.data=JSON.parse(canonical(fields.data as Json));
   }
   if (operation==='patch') {
-    if (detectProxy?.(fields.set) || detectProxy?.(fields.unset)) invalid();
     if (!fields.set || typeof fields.set!=='object' || Array.isArray(fields.set) || !Array.isArray(fields.unset)) throw new EngineError('INVALID_ARGUMENT');
     plainJson(fields.set,'SCHEMA_INVALID',0,new Set<object>(),detectProxy);
     plainJson(fields.unset,'INVALID_ARGUMENT',0,new Set<object>(),detectProxy);
@@ -150,6 +153,8 @@ export function checkReservation(owner: Pick<RecordState, 'tombstone'>): never {
   throw new EngineError(owner.tombstone ? 'KEY_RESERVED' : 'UNIQUE_CONFLICT');
 }
 
+/** A revision at the largest safe number is refused on purpose, although the Postgres store would still
+ * count on: JavaScript could no longer tell it from the next one, so a later precondition would mean nothing. */
 export function nextRevision(current: Pick<RecordState, 'revision' | 'tombstone'> | null, expected: number): Revision {
   if (!isSafeInteger(expected) || expected < 1) invalid();
   if (!current || current.tombstone) throw new EngineError('NOT_FOUND');

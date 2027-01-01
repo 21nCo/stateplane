@@ -40,10 +40,12 @@ export interface EngineTx {
   policy(scopes: readonly ScopeRef[]): Promise<PolicyFacts[]>;
   /**
    * Run one whole engine mutation. Queue it behind the earlier ones of this transaction, so no two
-   * interleave. A rejection makes the transaction rollback-only even if the callback catches it, and
-   * the mutations queued behind it fail with the same error. Settle the queue before commit.
+   * interleave. A rejection, with any reason or none, makes the transaction rollback-only even if the
+   * callback catches it, and the mutations queued behind it fail with the same error. Settle the queue
+   * before commit. Once the callback has returned or thrown, admit nothing more and reject every other
+   * call on its handle. Only mutations admitted before go on, through the handle passed to them here.
    */
-  mutation<T>(run: () => Promise<T>): Promise<T>;
+  mutation<T>(run: (tx: EngineTx) => Promise<T>): Promise<T>;
   /** Revalidate all accumulated fences, including time-based expiry. Commit always repeats this check. */
   recheck(): Promise<void>;
   /** Owner session only. Replace the complete validated grant or revoke, CAS policy, bump and audit atomically. */
@@ -54,12 +56,15 @@ export interface EngineTx {
   collections(limit: number, after?: string): Promise<CollectionVersion[]>;
   /** Append an immutable validated version, CAS or SCHEMA_CONFLICT, track unbuilt indexes and audit together.
    * Require schema:write on revision. A definition whose slug names another collection, or a first
-   * version other than 1, fails SCHEMA_UNSUPPORTED before the version check. Never relabel already accepted records. */
+   * version other than 1, fails SCHEMA_UNSUPPORTED before the version check, and an expected version
+   * that is no positive integer INVALID_ARGUMENT before both. Never relabel already accepted records. */
   define(change: SchemaChange): Promise<CollectionVersion>;
 
-  /** Live records:read lookup. While preparing a mutation, records:write alone may lock the pre-image
-   * for validation, without gaining permission to disclose it. */
+  /** Live records:read lookup. A records:write grant never opens it, also not during a mutation. */
   record(ref: RecordRef): Promise<RecordState | null>;
+  /** For the engine's own validation only: lock the live record that a mutation is about to change, under
+   * records:write and after a fresh receipt. Never hand the result to the caller. */
+  preimage(ref: RecordRef): Promise<RecordState | null>;
   /** Live records:read lookup. Generated IDs are exact, external text is normalized, never fall back across modes. */
   byKey(key: ScopedKey): Promise<RecordState | null>;
   /**
@@ -103,7 +108,7 @@ export interface EngineTx {
    * Compare raw UTF-8 strings and full UTC instants. Authenticate canonical cursors
    * after authorization, binding principal, credential, space, collection, policy,
    * placement, schema, operation, query, last tuple and expiry. Bind the validated query, never the
-   * caller's property order. An undeclared or unready field and a kind other than the declared one fail
+   * caller's property order. Check the limit before the declarations. An undeclared or unready field and a kind other than the declared one fail
    * SCHEMA_CONFLICT, a malformed value INVALID_ARGUMENT. The last page has no cursor. No snapshot across pages.
    */
   query(query: RecordQuery): Promise<RecordPage>;
@@ -112,10 +117,12 @@ export interface EngineTx {
   /** As count, short-circuit on the first match. */
   exists(filter: RecordFilter): Promise<boolean>;
   /** events:read, 1..100 committed facts in serialized publication order. Publish only committed
-   * markers, never advance over an uncommitted writer. Bind cursors as above to this feed. Every page
-   * with events returns a cursor to poll from, also at the end, and an empty page returns the given one. */
+   * markers, never advance over an uncommitted writer. Every page with events returns a cursor to poll
+   * from, also at the end, and an empty page returns the given one. Unlike a page cursor it only names a
+   * place in this feed: it does not expire and survives a new limit, schema or policy version. */
   events(query: EventQuery): Promise<EventPage>;
-  /** Current only for matching authoritative revision and generation. Never change the saved receipt. */
+  /** Status of the latest revision, also of a deletion. Current only for matching authoritative revision
+   * and generation. Never change the saved receipt. */
   projection(ref: RecordRef): Promise<ProjectionState>;
 
   /** Live sources:read metadata, excluding provider locations. Recheck after external content access. */

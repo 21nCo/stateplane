@@ -104,6 +104,8 @@ export const recordScenarios: readonly ConformanceScenario[] = [
         assert.equal(await tx.exists(filter), false);
         assert.deepEqual((await tx.query({ ...filter, limit: 1 })).records, []);
       });
+      const status = await read(f, tx => tx.projection({ ...f.collection, id }));
+      assert.equal(status.revision, 2, 'the projection status follows the deletion');
       await assert.rejects(write(f, patch(id, 'missing', 2)), { code: 'NOT_FOUND' });
       await assert.rejects(write(f, { ...command, idempotencyKey: 'reuse' }), { code: 'KEY_RESERVED' });
       assert.deepEqual(await write(f, deletion), { ...deleted, replayed: true });
@@ -234,8 +236,42 @@ export const recordScenarios: readonly ConformanceScenario[] = [
         assert.throws(() => kept!.committed(), { code: 'RECEIPT_PENDING' });
         assert.equal(await count(f), 1);
       }
+      for (const reason of [undefined, null, false, 0, '']) {
+        const outcome = await f.store.transaction(await f.admit('write'), async tx => {
+          await mutateRecord(tx, f.collection, JSON.stringify(create('kept')));
+          await tx.mutation(() => Promise.reject(reason)).catch(() => {});
+        }).then(() => 'committed', () => 'undone');
+        assert.equal(outcome, 'undone', 'rejected with ' + String(reason));
+      }
       assert.equal((await events(f)).events.length, 1);
       assert.equal((await write(f, create('kept'))).replayed, false);
+    }
+  },
+  {
+    name: 'a transaction handle ends with its callback, also while an admitted mutation finishes',
+    async run(f) {
+      const ref = { ...f.collection, id: (await write(f, create('start'))).ref.id };
+      const ended = { code: 'INVALID_ARGUMENT' }, abort = new Error('rollback');
+      let leaked!: EngineTx, late = false, release!: () => void, revision: number | undefined;
+      await assert.rejects(f.store.transaction(await f.admit('write'), async tx => { leaked = tx; throw abort; }), error => error === abort);
+      await assert.rejects(leaked.mutation(async () => { late = true; }), ended);
+      assert.equal(late, false);
+      await assert.rejects(leaked.record(ref), ended);
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      let returned!: () => void;
+      const callback = new Promise<void>(resolve => { returned = resolve; });
+      const done = f.store.transaction(await f.admit('write'), async tx => {
+        leaked = tx;
+        void tx.mutation(async inner => { await gate; revision = (await inner.record(ref))?.revision; }).catch(() => {});
+        returned();
+      });
+      try {
+        await Promise.race([callback, done]);
+        await new Promise(resolve => { setTimeout(resolve, 20); });
+        await assert.rejects(leaked.record(ref), ended);
+      } finally { release(); }
+      await done;
+      assert.equal(revision, 1);
     }
   },
   {
@@ -261,8 +297,15 @@ export const recordScenarios: readonly ConformanceScenario[] = [
           tx => tx.byKey({ ...f.collection, mode: 'external', normalizedKey: 'item' }),
           tx => tx.query({ ...filter, limit: 10 }),
           tx => tx.count(filter),
-          tx => tx.exists(filter)
+          tx => tx.exists(filter),
+          tx => tx.projection(ref),
+          tx => tx.endpoints([{ ...ref, kind: 'record' }])
         ]],
+        // A fresh receipt lets the engine look at the pre-image, but opens no public read.
+        ['write', 'records:read', [async tx => {
+          await tx.receipt({ ...key, idempotencyKey: 'fresh' }, f.collection);
+          return tx.record(ref);
+        }]],
         ['read', 'events:read', [tx => tx.events({ ...f.collection, limit: 10 })]]
       ];
       for (const [mode, capability, attempts] of probes) for (const probe of attempts) {
@@ -273,6 +316,10 @@ export const recordScenarios: readonly ConformanceScenario[] = [
       for (const elsewhere of [{ ...f.collection, collectionId: 'elsewhere' }, { ...f.collection, spaceId: 'elsewhere' }] as Array<typeof f.collection>) {
         await assert.rejects(f.store.transaction(await f.admit('write'), tx => createRecord(tx, elsewhere, 'not JSON')), { code: 'FORBIDDEN' });
         await assert.rejects(read(f, tx => tx.record({ ...elsewhere, id: ref.id })), { code: 'FORBIDDEN' });
+      }
+      for (const id of ['', '\ud800']) {
+        await assert.rejects(record(f, id), { code: 'INVALID_ARGUMENT' });
+        await assert.rejects(read(f, tx => tx.projection({ ...f.collection, id })), { code: 'INVALID_ARGUMENT' });
       }
       assert.equal((await events(f)).events.length, 1);
       assert.equal((await record(f, ref.id))?.revision, 1);

@@ -70,8 +70,20 @@ test('a definition for another collection is unsupported before its version is c
   for (const version of [1, 7]) await assert.rejects(define(version, { slug: 'renamed' }), { code: 'SCHEMA_UNSUPPORTED' });
   await assert.rejects(define(null), { code: 'SCHEMA_UNSUPPORTED' });
   await assert.rejects(define(7), { code: 'SCHEMA_CONFLICT' });
+  for (const version of [0, -1, 1.5]) await assert.rejects(define(version), { code: 'INVALID_ARGUMENT' });
   await assert.rejects(define(1, { unique: [] }), { code: 'SCHEMA_BREAKING' });
   assert.equal((await define(1)).definition.version, 2);
+});
+
+test('an event reader resumes after a long pause and after a schema revision', async () => {
+  const { run, target, clock, create } = fixture();
+  const poll = cursor => run(tx => tx.events({ ...target, limit: 10, ...(cursor && { cursor }) }), 'read');
+  await create('first', 'one');
+  const { nextCursor } = await poll();
+  await clock.advance(24 * 3_600_000);
+  await run(tx => tx.define({ ...target, expectedVersion: 1, definition: { ...definition, version: 2 } }));
+  const second = await create('second', 'two');
+  assert.deepEqual((await poll(nextCursor)).events.map(event => event.recordId), [second.ref.id]);
 });
 
 test('the write grant reads a record only while a mutation is being prepared', async () => {
@@ -106,6 +118,11 @@ const broken = {
       inner.transaction({ ...scope, scopes: (await fixture.admit(scope.mode)).scopes }, run) }),
     fails: ['every operation needs its own grant and discloses nothing without it']
   },
+  'checks no grant for a projection or an endpoint': {
+    store: changes(() => ({ projection: async () => ({ revision: 1, generation: 1, state: 'pending', failureCode: null }),
+      endpoints: async refs => refs.map(ref => ({ ...ref, revision: 1 })) })),
+    fails: ['every operation needs its own grant and discloses nothing without it']
+  },
   'stamps receipts when the transaction starts': {
     clock(clock) {
       let started;
@@ -129,15 +146,31 @@ const broken = {
     store: reads(({ sort: _sort, ...query }) => query),
     fails: ['sorted pages order missing, null and typed values, break ties by ID and end without a cursor']
   },
+  'returns one row more than asked for': {
+    store: reads(query => query.limit === 4 ? { ...query, limit: 5 } : query),
+    fails: ['sorted pages order missing, null and typed values, break ties by ID and end without a cursor']
+  },
+  'ignores the byte limit of a page': {
+    store: changes(tx => ({ async query(query) {
+      const page = await tx.query(query);
+      if (page.nextCursor === null || page.records.length === query.limit) return page;
+      const rest = await tx.query({ ...query, cursor: page.nextCursor });
+      return { ...rest, records: [...page.records, ...rest.records] };
+    } })),
+    fails: ['a page ends before 2 MiB of canonical data and its cursor continues with the rest']
+  },
   'ignores unique values': {
     define: input => ({ ...input, unique: [] }),
     fails: ['a replaced unique tuple is free again, a live holder conflicts and a deleted one keeps its tuple',
       'a unique tuple needs every field, and a taken external key is reported before a taken tuple']
   }
 };
+function changes(methods) {
+  return inner => ({ transaction: (scope, run) => inner.transaction(scope, tx => run({ ...tx, ...methods(tx) })) });
+}
 function reads(change) {
-  return inner => ({ transaction: (scope, run) => inner.transaction(scope, tx => run({ ...tx,
-    query: query => tx.query(change(query)), count: query => tx.count(change(query)), exists: query => tx.exists(change(query)) })) });
+  return changes(tx => ({ query: query => tx.query(change(query)), count: query => tx.count(change(query)),
+    exists: query => tx.exists(change(query)) }));
 }
 for (const [name, { store, clock: wrap = clock => clock, define = input => input, fails }] of Object.entries(broken))
   test('the scenarios reject a store that ' + name, { timeout: 20_000 }, async () => {
@@ -168,10 +201,6 @@ test('incomplete writes, swallowed failures and leaked transactions cannot commi
 
 test('a mixed-scope retry checks the original grant before any payload or mismatch disclosure', async () => {
   const { target, run } = fixture();
-  await assert.rejects(run(tx => mutateRecord({
-    scope: tx.scope,
-    policy: tx.policy,
-    mutation: tx.mutation,
-    async receipt() { return { state: 'replay', collectionId: 'hidden', requestDigest: 'different' }; }
-  }, target, '{"operation":"create","idempotencyKey":"same","data":{"label":"\\ud800"}}')), { code: 'FORBIDDEN' });
+  const receipt = async () => ({ state: 'replay', collectionId: 'hidden', requestDigest: 'different' });
+  await assert.rejects(run(tx => mutateRecord({ mutation: work => tx.mutation(inner => work({ ...inner, receipt })) }, target, '{"operation":"create","idempotencyKey":"same","data":{"label":"\\ud800"}}')), { code: 'FORBIDDEN' });
 });

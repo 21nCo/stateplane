@@ -22,8 +22,8 @@ const remove = (f: EngineFixture, id: string, expectedRevision: number) =>
 const query = (f: EngineFixture, rest: Partial<RecordQuery>) =>
   read(f, tx => tx.query({ ...f.collection, predicates: [], limit: 100, ...rest }));
 const labelOf = (row: { canonicalData: string }): string => JSON.parse(row.canonicalData).label;
-const poll = (f: EngineFixture, cursor?: string) =>
-  read(f, tx => tx.events({ ...f.collection, limit: 10, ...(cursor === undefined ? {} : { cursor }) }));
+const poll = (f: EngineFixture, cursor?: string, limit = 10) =>
+  read(f, tx => tx.events({ ...f.collection, limit, ...(cursor === undefined ? {} : { cursor }) }));
 
 const scenarios: Array<Omit<ConformanceScenario, 'definition'>> = [
   {
@@ -103,6 +103,7 @@ const scenarios: Array<Omit<ConformanceScenario, 'definition'>> = [
         await assert.rejects(read(f, tx => tx.exists(filter)), { code });
       }
       await assert.rejects(query(f, { sort: { field: 'label', direction: 'asc' } }), { code: 'SCHEMA_CONFLICT' });
+      await assert.rejects(query(f, { predicates: [attempts[0][0]], limit: 0 }), { code: 'INVALID_ARGUMENT' });
     }
   },
   {
@@ -134,12 +135,25 @@ const scenarios: Array<Omit<ConformanceScenario, 'definition'>> = [
         let cursor: string | undefined;
         for (let pages = Math.ceil(rows.length / limit); pages > 0; pages--) {
           const page = await query(f, { limit, ...(sort && { sort }), ...(cursor && { cursor }) });
+          assert.equal(page.records.length, Math.min(limit, rows.length - seen.length));
           seen.push(...page.records.map(labelOf));
           assert.equal(page.nextCursor === null, pages === 1);
           cursor = page.nextCursor ?? undefined;
         }
         assert.deepEqual(seen, expected);
       }
+    }
+  },
+  {
+    name: 'a page ends before 2 MiB of canonical data and its cursor continues with the rest',
+    async run(f) {
+      const label = 'x'.repeat(900_000);
+      for (const name of ['a', 'b', 'c']) await put(f, name, { label: name + label });
+      const page = await query(f, {});
+      assert.deepEqual(page.records.map(row => labelOf(row)[0]), ['a', 'b']);
+      const rest = await query(f, { cursor: page.nextCursor! });
+      assert.deepEqual(rest.records.map(row => labelOf(row)[0]), ['c']);
+      assert.equal(rest.nextCursor, null);
     }
   },
   {
@@ -170,7 +184,9 @@ const scenarios: Array<Omit<ConformanceScenario, 'definition'>> = [
       assert.ok(page.nextCursor);
       assert.deepEqual(await poll(f, page.nextCursor), { events: [], nextCursor: page.nextCursor });
       const second = await put(f, 'second', { label: 'second' });
-      assert.deepEqual((await poll(f, page.nextCursor)).events.map(event => event.recordId), [second.ref.id]);
+      for (const limit of [10, 1])
+        assert.deepEqual((await poll(f, page.nextCursor, limit)).events.map(event => event.recordId), [second.ref.id]);
+      await assert.rejects(poll(f, 'made-up'), { code: 'CURSOR_INVALID' });
     }
   }
 ];

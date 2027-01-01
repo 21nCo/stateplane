@@ -48,7 +48,7 @@ async function stage(tx: EngineTx, target: CollectionRef, fields: Record<string,
   const recordId = fields.id as string, expectedRevision = fields.expectedRevision as Revision;
   let previous: Record<string, Json> | undefined;
   if (operation !== 'create') {
-    const current = await tx.record({ ...target, id: recordId });
+    const current = await tx.preimage({ ...target, id: recordId });
     nextRevision(current, expectedRevision);
     if (operation !== 'delete') previous = parseJson(current!.canonicalData) as Record<string, Json>;
   }
@@ -98,7 +98,7 @@ async function execute(tx: EngineTx, target: CollectionRef, text: string, route?
 
 /** One whole mutation at a time, so an overlapping retry finds the finished receipt and a caught failure still rolls back. */
 function enter(tx: EngineTx, { spaceId, collectionId }: CollectionRef, text: string, route?: RecordMutation, replayOnly = false) {
-  return tx.mutation(() => execute(tx, { spaceId, collectionId }, text, route, replayOnly));
+  return tx.mutation(inner => execute(inner, { spaceId, collectionId }, text, route, replayOnly));
 }
 
 /** Pass a v1 JSON envelope. Only call committed() after the surrounding transaction resolves. */

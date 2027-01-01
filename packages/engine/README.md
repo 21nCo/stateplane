@@ -4,12 +4,15 @@ This package holds the record rules and the storage contract they run on.
 
 **Status: no service calls this package yet.** The running service decides with the
 rules in [`@stateplane/postgres`](../postgres), so change a rule there to change what callers get.
-Where the two disagree, Postgres is right.
+Where the two disagree, Postgres is right. One difference is on purpose: a record at the largest
+safe revision (2^53 - 1) takes no further change here and fails with `CONFLICT`.
 
 Hosts supply an `EngineStore`, a verified credential and its current space admission, and
 the engine validates and decides. Before a store is used it must pass every scenario in
 `conformanceScenarios` of `@stateplane/testing` against its actual authority. So far
-only the in-memory store runs them.
+only the in-memory store runs them. They use one collection and its owner, so they do not show
+that a retry whose receipt belongs to another collection needs the grant there as well. A store
+has to test that itself.
 
 The repository has a second model in memory, [`test/reference.js`](../../test/reference.js):
 it checks the written v1 contract synchronously, without transactions, a clock or filters,

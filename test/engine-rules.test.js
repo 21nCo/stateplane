@@ -5,7 +5,7 @@ import { sha256Hex } from '../packages/contracts/dist/index.js';
 import {
   bindSchema, canonical, canonicalJsonObject, checkContent, checkLifecycle, claimContent, claimTransition, compatible,
   derivedValues, endpointVisible, externalKey, fingerprint, incidentDetaches, nextRevision, requestFingerprintFields,
-  sameReview, snapshotPredicates, utcInstant, validateDefinition, validateLink, validateValue
+  prepareCanonicalFields, sameReview, snapshotPredicates, snapshotRequest, utcInstant, validateDefinition, validateLink, validateValue
 } from '../packages/engine/dist/index.js';
 
 const definition = {
@@ -65,6 +65,20 @@ test('a host can reject object proxies before traps and use parsed JSON without 
     assert.deepEqual(schema.validateParsedDefinition(definition), definition);
   }
   assert.equal(traps, 0);
+});
+
+test('a proxied patch member fails as it does in Postgres, without a trap', () => {
+  const trap = () => assert.fail('a trap ran');
+  const revoked = Proxy.revocable({}, {});
+  revoked.revoke();
+  const code = members => {
+    const fields = snapshotRequest({ operation: 'patch', set: { label: 'x' }, unset: [], ...members }, types.isProxy);
+    try { prepareCanonicalFields(fields, 'patch', types.isProxy); } catch (error) { return error.code; }
+  };
+  const live = target => new Proxy(target, { get: trap, ownKeys: trap, getPrototypeOf: trap, getOwnPropertyDescriptor: trap });
+  assert.equal(code({}), undefined);
+  assert.equal(code({ set: live({ label: 'x' }) }), 'SCHEMA_INVALID');
+  for (const members of [{ set: live([]) }, { set: revoked.proxy }, { unset: live([]) }]) assert.equal(code(members), 'INVALID_ARGUMENT');
 });
 
 test('claim ranges and times are bounded, review changes only the claim revision', () => {

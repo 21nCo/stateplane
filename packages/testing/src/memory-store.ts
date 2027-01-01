@@ -5,7 +5,7 @@ import {
   nextRevision, snapshotPredicates, snapshotSort, utcInstant, utf8Bytes, validateParsedDefinition, validateParsedValue,
   validVersion, type AdmittedScope, type CollectionDefinition, type CollectionRef, type CollectionVersion,
   type EngineStore, type EngineTx, type IndexValue, type Json, type Receipt, type ReceiptHandle, type ReceiptKey,
-  type RecordEvent, type RecordFilter, type RecordMutation, type RecordRef, type RecordSort, type RecordState,
+  type RecordEvent, type RecordFilter, type RecordMutation, type RecordQuery, type RecordRef, type RecordSort, type RecordState,
   type ScalarPredicate, type ScopeRef, type UniqueValue
 } from '@stateplane/engine';
 import { labelDefinition, type ConformanceClock, type ConformanceHost } from './conformance.js';
@@ -29,7 +29,7 @@ interface Row {
   order: number;
 }
 interface Saved { receipt: Receipt; digest: string }
-interface Cursor { binding: string; expires: number; after: Row | number }
+interface Cursor { binding: string; expires: number; after: Row }
 interface State {
   collection: CollectionVersion;
   rows: Map<string, Row>;
@@ -170,28 +170,31 @@ export class MemoryEngineStore implements EngineStore {
     const finalizers: Array<(time: number) => void> = [];
     const replayed = new Set<Saved>();
     let staged: Staged | undefined;
-    let open = true, sealed = false, committed = false, failure: unknown;
+    let open = true, sealed = false, committed = false, failed = false, failure: unknown;
+    // Keep the flag apart from the reason, which a callback may leave empty.
+    function fail(error: unknown) { if (!failed) { failed = true; failure = error; } }
     let mutations = Promise.resolve();
     // Synchronous operations finish before returning a promise. Even a caught rejection poisons the unit.
     function perform<R>(fn: () => R): Promise<R> {
       try {
         if (!open) invalid('Transaction ended');
-        if (failure) throw failure;
+        if (failed) throw failure;
         recheck();
         return Promise.resolve(fn());
       } catch (error) {
-        failure = error;
+        fail(error);
         const result = Promise.reject<R>(error);
         void result.catch(() => {});
         return result;
       }
     }
-    function mutation<R>(work: () => Promise<R>): Promise<R> {
+    function mutation<R>(work: (inner: EngineTx) => Promise<R>): Promise<R> {
       if (sealed) return perform(() => invalid('Transaction ended'));
       const result = mutations.then(() => {
-        if (failure) throw failure;
-        return work();
-      }).catch(error => { failure ??= error; throw error; });
+        if (failed) throw failure;
+        if (!open) invalid('Transaction ended');
+        return work(inner);
+      }).catch(error => { fail(error); throw error; });
       mutations = result.then(() => {}, () => {});
       return result;
     }
@@ -216,11 +219,16 @@ export class MemoryEngineStore implements EngineStore {
       return allows(ref, 'schema:write') || allows(ref, 'records:read') || allows(ref, 'records:write');
     }
     const lookup = (ref: RecordRef) => live(rows.get(ref.id));
+    function readable(ref: RecordRef) {
+      requireAccess(ref, 'records:read');
+      if (!identifier(ref.id)) invalid();
+    }
     function filter(query: RecordFilter, paging = false) {
       requireAccess(query, 'records:read');
       if (!paging && 'cursor' in query) invalid();
       const { definition, ready } = state.collection;
       const predicates = snapshotPredicates(query.predicates), sort = snapshotSort(query.sort);
+      if (paging) limitPage((query as RecordQuery).limit);
       if (sort && (!definition.sortable.includes(sort.field) || !ready.includes(sort.field))) throw new EngineError('SCHEMA_CONFLICT');
       for (const { field, kind } of predicates) {
         if (!definition.filterable.includes(field) || !ready.includes(field)) throw new EngineError('SCHEMA_CONFLICT');
@@ -230,20 +238,18 @@ export class MemoryEngineStore implements EngineStore {
       const found = Array.from(rows.values()).filter(row => !row.record.tombstone && predicates.every(p => matches(row, p)));
       return { found, predicates, sort };
     }
-    function page(operation: 'events' | 'query', limit: number, cursor?: string, predicates?: readonly ScalarPredicate[],
-      sort?: RecordSort) {
-      limitPage(limit);
+    function page(limit: number, cursor?: string, predicates?: readonly ScalarPredicate[], sort?: RecordSort) {
       const binding = JSON.stringify([scope.principalId, scope.credential.credentialId, scope.policyVersion,
-        scope.placementGeneration, target, state.collection.definition.version, operation, limit, predicates, sort]);
+        scope.placementGeneration, target, state.collection.definition.version, limit, predicates, sort]);
       const saved = cursor === undefined ? undefined : cursors.get(cursor);
       if (cursor !== undefined && (!saved || binding !== saved.binding || saved.expires <= now())) throw new EngineError('CURSOR_INVALID');
-      return { after: saved?.after, next(after: Row | number) {
+      return { after: saved?.after, next(after: Row) {
         const id = crypto.randomUUID();
         cursors.set(id, { binding, after: structuredClone(after), expires: now() + 900_000 });
         return id;
       } };
     }
-    const tx: EngineTx = {
+    const inner: EngineTx = {
       scope: Object.freeze({ ...scope, credential: Object.freeze(scope.credential),
         scopes: Object.freeze(scope.scopes.map(item => Object.freeze(item))) }),
       mutation,
@@ -258,6 +264,7 @@ export class MemoryEngineStore implements EngineStore {
       define: change => perform(() => {
         requireAccess(change, 'schema:write');
         if (scope.mode !== 'write') denied();
+        if (change.expectedVersion !== null && !validVersion(change.expectedVersion)) invalid();
         const previous = state.collection;
         const definition = validateParsedDefinition(change.definition);
         if (definition.slug !== target.collectionId || (change.expectedVersion === null && definition.version !== 1))
@@ -270,7 +277,12 @@ export class MemoryEngineStore implements EngineStore {
         return structuredClone(state.collection);
       }),
       record: ref => perform(() => {
-        requireAccess(ref, pending.size && !staged && allows(ref, 'records:write') ? 'records:write' : 'records:read');
+        readable(ref);
+        return lookup(ref);
+      }),
+      preimage: ref => perform(() => {
+        write(ref);
+        if (staged || !pending.size) malformed();
         return lookup(ref);
       }),
       byKey: key => perform(() => {
@@ -369,11 +381,11 @@ export class MemoryEngineStore implements EngineStore {
       }),
       query: query => perform(() => {
         const { found, predicates, sort } = filter(query, true), compare = orderBy(sort);
-        const { after, next } = page('query', query.limit, query.cursor, predicates, sort);
+        const { after, next } = page(query.limit, query.cursor, predicates, sort);
         const records: RecordState[] = [];
         let bytes = 0, last: Row | undefined;
         for (const row of found.sort(compare)) {
-          if (typeof after === 'object' && compare(row, after) <= 0) continue;
+          if (after && compare(row, after) <= 0) continue;
           bytes += utf8Bytes(row.record.canonicalData);
           if (records.length >= query.limit || bytes > MAX_PAGE_BYTES)
             return { records, nextCursor: next(last!), schemaVersion: state.collection.definition.version };
@@ -386,14 +398,16 @@ export class MemoryEngineStore implements EngineStore {
       exists: query => perform(() => filter(query).found.length > 0),
       events: query => perform(() => {
         requireAccess(query, 'events:read');
-        const { after, next } = page('events', query.limit, query.cursor);
-        const start = typeof after === 'number' ? after : 0, found = events.slice(start, start + query.limit);
-        return { events: structuredClone(found), nextCursor: found.length ? next(start + found.length) : query.cursor ?? null };
+        limitPage(query.limit);
+        const start = query.cursor === undefined ? 0 : events.findIndex(event => event.eventId === query.cursor) + 1;
+        if (query.cursor !== undefined && !start) throw new EngineError('CURSOR_INVALID');
+        const found = events.slice(start, start + query.limit);
+        return { events: structuredClone(found), nextCursor: found.at(-1)?.eventId ?? query.cursor ?? null };
       }),
       projection: ref => perform(() => {
-        requireAccess(ref, 'records:read');
-        const row = lookup(ref) ?? missing();
-        return { revision: row.revision, generation: scope.placementGeneration, state: 'pending' as const, failureCode: null };
+        readable(ref);
+        const { record } = rows.get(ref.id) ?? missing();
+        return { revision: record.revision, generation: scope.placementGeneration, state: 'pending' as const, failureCode: null };
       }),
       applyLinks: change => perform(() => {
         if (change.operation !== 'deleteEndpoint' || change.endpoint.kind !== 'record') return denied();
@@ -410,12 +424,17 @@ export class MemoryEngineStore implements EngineStore {
       mutateGrant: unavailable, evidence: unavailable, extraction: unavailable, claim: unavailable, claims: unavailable,
       appendClaim: unavailable, link: unavailable, links: unavailable
     };
+    // The callback's handle ends with the callback. Mutations admitted before that finish on the inner one.
+    const tx = Object.fromEntries(Object.entries(inner).map(([name, member]) => [name,
+      name === 'mutation' || typeof member !== 'function' ? member : (...args: unknown[]) => sealed
+        ? Promise.reject(new EngineError('INVALID_ARGUMENT', 'Transaction ended'))
+        : (member as (...args: unknown[]) => unknown)(...args)])) as unknown as EngineTx;
     try {
       const result = await run(tx);
       sealed = true;
       await mutations;
       open = false;
-      if (failure) throw failure;
+      if (failed) throw failure;
       if (staged || pending.size || deleting.size) malformed();
       recheck();
       const time = now();
@@ -425,7 +444,7 @@ export class MemoryEngineStore implements EngineStore {
       this.state = state;
       committed = true;
       return result;
-    } finally { open = false; }
+    } finally { sealed = true; open = false; }
   }
 }
 

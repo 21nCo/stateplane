@@ -47,6 +47,7 @@ export const errorContracts = Object.freeze({
   STALE_PLACEMENT: { status: 503, retryable: true },
   CONFLICT: { status: 409, retryable: false }
 } as const);
+for (const entry of Object.values(errorContracts)) Object.freeze(entry);
 export type StableErrorCode = keyof typeof errorContracts;
 export interface ActorContext { principalId: string; credentialId: string; }
 /** AuthFn proves the credential; Stateplane assigns the principal for agent keys. */
