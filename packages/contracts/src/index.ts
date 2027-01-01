@@ -45,7 +45,16 @@ export const errorContracts = Object.freeze({
   RATE_LIMITED: { status: 429, retryable: true },
   COMMIT_OUTCOME_UNKNOWN: { status: 503, retryable: false },
   STALE_PLACEMENT: { status: 503, retryable: true },
-  CONFLICT: { status: 409, retryable: false }
+  CONFLICT: { status: 409, retryable: false },
+  ALREADY_EXISTS: { status: 409, retryable: false },
+  LOCKED: { status: 423, retryable: false },
+  SUBTREE_TOO_LARGE: { status: 409, retryable: false },
+  VERSION_PENDING: { status: 409, retryable: true },
+  VERSION_FAILED: { status: 409, retryable: false },
+  DIGEST_MISMATCH: { status: 422, retryable: false },
+  UPLOAD_EXPIRED: { status: 410, retryable: false },
+  UPLOAD_INCOMPLETE: { status: 409, retryable: false },
+  RANGE_NOT_SATISFIABLE: { status: 416, retryable: false }
 } as const);
 export type StableErrorCode = keyof typeof errorContracts;
 export interface ActorContext { principalId: string; credentialId: string; }
@@ -83,6 +92,7 @@ export function isSafeHttpRead(method:string,route:readonly string[]):boolean {
     (route[5]==='query' || route[5]==='count');
 }
 export * from './analysis.js';
+export * from './drive.js';
 export * from './portability.js';
 
 const normalize = String.prototype.normalize;

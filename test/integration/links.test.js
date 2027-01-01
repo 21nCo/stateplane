@@ -9,9 +9,10 @@ import { AuthFnAgentKeys, AuthFnIdentityVerifier } from '../../packages/auth/dis
 import { PostgresClaims, PostgresLinks, PostgresSources, PostgresSpaces, SourceUploadReconciler, postgresServices }
   from '../../packages/postgres/dist/index.js';
 import { R2BlobStore } from '../../packages/storage/dist/index.js';
+import { localDatabaseUrl } from '../../scripts/local-db-url.mjs';
 
 const password = process.env.DATABASE_URL ? null : (await readFile(new URL('../../.data/local-db-password', import.meta.url), 'utf8')).trim();
-const url = process.env.DATABASE_URL ?? `postgres://stateplane:${encodeURIComponent(password)}@127.0.0.1:${process.env.STATEPLANE_LOCAL_DB_PORT ?? '55432'}/stateplane`;
+const url = process.env.DATABASE_URL ?? localDatabaseUrl(password);
 const pool = new pg.Pool({ connectionString: url, max: 10 });
 test.after(() => pool.end());
 const sha = value => createHash('sha256').update(value).digest('hex');
@@ -19,6 +20,7 @@ const sha = value => createHash('sha256').update(value).digest('hex');
 /** An in-memory R2 bucket: atomic put with its checksum, ordered list and injectable delete faults and delays. */
 class MemoryR2 {
   objects = new Map();
+  async createMultipartUpload() { throw new Error('Unexpected multipart upload'); }
   failDelete = () => false;
   /** Milliseconds a delete of the key takes, or Infinity for one that never answers. */
   deleteDelay = () => 0;
@@ -46,11 +48,12 @@ class MemoryR2 {
     if (this.failDelete(key)) throw new Error('delete: provider unavailable');
     this.objects.delete(key);
   }
-  async list({ startAfter = '', limit = 1000 } = {}) {
-    const delay = this.listDelay(startAfter);
+  async list({ prefix = '', cursor = '', limit = 1000 } = {}) {
+    const delay = this.listDelay(cursor || prefix);
     if (delay) await new Promise(resolve => setTimeout(resolve, delay));
-    const after = [...this.objects.keys()].sort().filter(key => key > startAfter);
-    return { objects: after.slice(0, limit).map(key => ({ key })), truncated: after.length > limit };
+    const after = this.keys(prefix).sort().filter(key => key > cursor);
+    const objects = after.slice(0, limit).map(key => ({ key }));
+    return after.length > limit ? { objects, truncated: true, cursor: after[limit - 1] } : { objects, truncated: false };
   }
   keys(prefix) { return [...this.objects.keys()].filter(key => key.startsWith(prefix)); }
 }
@@ -192,13 +195,10 @@ async function drain() {
     if (!r2) throw new Error(foreign);
     return r2;
   };
-  const store = {
+  const store = Object.assign(new MemoryR2(), {
     async delete(key) { owner(key).objects.delete(key); },
-    async list({ startAfter = '', limit = 1000 } = {}) {
-      const after = [...owner(startAfter).objects.keys()].sort().filter(key => key > startAfter);
-      return { objects: after.slice(0, limit).map(key => ({ key })), truncated: after.length > limit };
-    },
-  };
+    keys(prefix) { return owner(prefix).keys(prefix); }
+  });
   const reconciler = new SourceUploadReconciler({ pool, originals: new R2BlobStore(store) }, 0);
   const due = await ownErasures(false);
   let errors = [];
@@ -1305,7 +1305,7 @@ test('a slow space page after the sources\' latest phases still leaves the space
       const original = f.r2[call].bind(f.r2);
       f.r2[call] = async (...args) => {
         const result = await original(...args);
-        const subject = call === 'list' ? args[0]?.startAfter ?? '' : args[0];
+        const subject = call === 'list' ? args[0]?.cursor ?? args[0]?.prefix ?? '' : args[0];
         if (space.prefixes.some(prefix => subject.startsWith(prefix))) mark.spaceStore.push(performance.now() - mark.started);
         return result;
       };

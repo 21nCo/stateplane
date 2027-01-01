@@ -28,10 +28,11 @@ import { AuthFnAgentKeys, AuthFnIdentityVerifier } from '../packages/auth/dist/i
 import { PostgresAuthority, PostgresClaims, PostgresRetrievalSearch, PostgresSources, PostgresSpaces, postgresServices }
   from '../packages/postgres/dist/index.js';
 import { DeterministicEmbedder, EmbeddingRegistry } from '../packages/retrieval/dist/index.js';
-import { R2BlobStore } from '../packages/storage/dist/index.js';
+import { MemoryBlobStore } from '../packages/storage/dist/index.js';
 import { relevanceCollections, relevanceDocuments, relevanceQueries } from '../test/fixtures/relevance-corpus.js';
 import { drainProjections } from './retrieval-drain.mjs';
 import { mean, ndcgAt, percentile, precisionAt, recallAt, reciprocalRank, repeatSearch, round } from './relevance-metrics.mjs';
+import { localDatabaseUrl } from './local-db-url.mjs';
 
 const { values: options } = parseArgs({ options: {
   runs: { type: 'string', default: '5' }, scale: { type: 'string', default: '2000' }, load: { type: 'string', default: '200' },
@@ -52,7 +53,7 @@ const { embedder: embedderName, model, modelVersion, dimensions, region } = embe
 const KINDS = ['record', 'source', 'claim'];
 
 const password = process.env.DATABASE_URL ? null : (await readFile(new URL('../.data/local-db-password', import.meta.url), 'utf8')).trim();
-const baseUrl = process.env.DATABASE_URL ?? `postgres://stateplane:${encodeURIComponent(password)}@127.0.0.1:${process.env.STATEPLANE_LOCAL_DB_PORT ?? '55432'}/stateplane`;
+const baseUrl = process.env.DATABASE_URL ?? localDatabaseUrl(password);
 const name = `stateplane_eval_${randomUUID().replaceAll('-', '')}`;
 // Server statements (create, drop) on their own connection, each bounded.
 const SERVER_MS = 60_000;
@@ -83,7 +84,7 @@ async function evaluate() {
   const spaces = new PostgresSpaces(pool, new Map([['cell-a', { pool, storageTargetId: 'target-a' }]]), 'cell-a',
     new AuthFnAgentKeys(config), identity, randomBytes(32));
   const services = postgresServices(spaces, new Map([['cell-a', { pool, cursorSecret: randomBytes(32) }]]), 3600, { embedders: registry });
-  const sources = new PostgresSources(spaces, new Map([['cell-a', { pool, originals: new R2BlobStore(memoryR2()) }]]));
+  const sources = new PostgresSources(spaces, new Map([['cell-a', { pool, originals: new MemoryBlobStore() }]]));
   const claims = new PostgresClaims(spaces, new Map([['cell-a', { pool }]]));
   const authority = new PostgresAuthority(pool, 3600);
   const user = await createUser(config, { primaryEmail: `owner-${randomUUID()}@example.invalid` });
@@ -276,19 +277,4 @@ function walk(node, key, found = new Set()) {
   if (node[key]) found.add(node[key]);
   for (const child of node.Plans ?? []) walk(child, key, found);
   return [...found].sort((a, b) => (a < b ? -1 : Number(a > b)));
-}
-function memoryR2() {
-  const objects = new Map();
-  const meta = key => {
-    const object = objects.get(key);
-    return object ? { size: object.bytes.length,
-      checksums: object.sha256 ? { sha256: new Uint8Array(Buffer.from(object.sha256, 'hex')).buffer } : {} } : null;
-  };
-  return { async put(key, body, options = {}) {
-    objects.set(key, { bytes: Buffer.from(await new Response(body).arrayBuffer()), sha256: options.sha256 });
-    return meta(key);
-  },
-  async head(key) { return meta(key); },
-  async get(key) { return meta(key) && { ...meta(key), body: new Blob([objects.get(key).bytes]).stream() }; },
-    async delete(key) { objects.delete(key); }, async list() { return { objects: [], truncated: false }; } };
 }

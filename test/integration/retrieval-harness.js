@@ -11,8 +11,9 @@ import { AuthFnAgentKeys, AuthFnIdentityVerifier } from '../../packages/auth/dis
 import { PostgresAuthority, PostgresClaims, PostgresOutbox, PostgresRetrievalSearch, PostgresRetrievalWorker, PostgresSources,
   PostgresSpaces, RecordRetrievalProjector, postgresServices } from '../../packages/postgres/dist/index.js';
 import { DeterministicEmbedder, EmbedderUnavailableError, EmbeddingRegistry } from '../../packages/retrieval/dist/index.js';
-import { R2BlobStore } from '../../packages/storage/dist/index.js';
+import { MemoryBlobStore } from '../../packages/storage/dist/index.js';
 import { consume, dispatch } from '../../packages/workers/dist/index.js';
+import { localDatabaseUrl } from '../../scripts/local-db-url.mjs';
 
 // The shared setup of the retrieval integration suites (STA-46 search,
 // STA-47 bundles). Each test file runs in a process of its own, so each
@@ -20,7 +21,7 @@ import { consume, dispatch } from '../../packages/workers/dist/index.js';
 // cell-wide, so a suite needs one to itself. It is migrated on import and
 // dropped after the suite.
 const password = process.env.DATABASE_URL ? null : (await readFile(new URL('../../.data/local-db-password', import.meta.url), 'utf8')).trim();
-export const baseUrl = process.env.DATABASE_URL ?? `postgres://stateplane:${encodeURIComponent(password)}@127.0.0.1:${process.env.STATEPLANE_LOCAL_DB_PORT ?? '55432'}/stateplane`;
+export const baseUrl = process.env.DATABASE_URL ?? localDatabaseUrl(password);
 const name = `stateplane_retrieval_${randomUUID().replaceAll('-', '')}`;
 /** Run one statement on the server's maintenance connection, which creates and drops the suite's database. */
 async function onServer(sql) {
@@ -40,27 +41,6 @@ test.after(async () => { await pool.end(); await dropDatabase(); });
 
 const sha = value => createHash('sha256').update(value).digest('hex');
 export const rejects = (promise, code) => assert.rejects(promise, error => { assert.equal(error.code, code, error.message); return true; });
-
-/** Just enough of an R2 binding for text ingestion. */
-class MemoryR2 {
-  objects = new Map();
-  async put(key, body, options = {}) {
-    const chunks = [];
-    const reader = body.getReader();
-    for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(Buffer.from(value)); }
-    const bytes = Buffer.concat(chunks);
-    this.objects.set(key, { bytes, sha256: options.sha256 });
-    return this.meta(key);
-  }
-  meta(key) {
-    const object = this.objects.get(key);
-    return object ? { size: object.bytes.length, checksums: object.sha256 ? { sha256: new Uint8Array(Buffer.from(object.sha256, 'hex')).buffer } : {} } : null;
-  }
-  async head(key) { return this.meta(key); }
-  async get(key) { const meta = this.meta(key); return meta && { ...meta, body: new Blob([this.objects.get(key).bytes]).stream() }; }
-  async delete(key) { this.objects.delete(key); }
-  async list() { return { objects: [], truncated: false }; }
-}
 
 /**
  * A pool whose hooks run once on the first statement containing their text: `run` just before it, `after` just after it
@@ -90,7 +70,7 @@ export const identity = new AuthFnIdentityVerifier(config);
 export const spaces = new PostgresSpaces(pool, new Map([['cell-a', { pool, storageTargetId: 'target-a' }]]), 'cell-a',
   new AuthFnAgentKeys(config), identity, randomBytes(32));
 export const services = postgresServices(spaces, new Map([['cell-a', { pool, cursorSecret: randomBytes(32) }]]), 3600);
-export const sources = new PostgresSources(spaces, new Map([['cell-a', { pool, originals: new R2BlobStore(new MemoryR2()) }]]));
+export const sources = new PostgresSources(spaces, new Map([['cell-a', { pool, originals: new MemoryBlobStore() }]]));
 export const claims = new PostgresClaims(spaces, new Map([['cell-a', { pool }]]));
 export const authority = new PostgresAuthority(pool, 3600);
 const outbox = new PostgresOutbox(pool, authority);

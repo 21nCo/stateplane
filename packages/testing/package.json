@@ -20,6 +20,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@stateplane/application": "workspace:*",
     "@stateplane/contracts": "workspace:*",
     "@stateplane/engine": "workspace:*"
   }

@@ -11,9 +11,10 @@ import { AuthFnAgentKeys, AuthFnIdentityVerifier } from '../../packages/auth/dis
 import { PostgresSources, PostgresSpaces, SourceUploadReconciler, originalKey, postgresServices, sourceBounds }
   from '../../packages/postgres/dist/index.js';
 import { R2BlobStore } from '../../packages/storage/dist/index.js';
+import { localDatabaseUrl } from '../../scripts/local-db-url.mjs';
 
 const password = process.env.DATABASE_URL ? null : (await readFile(new URL('../../.data/local-db-password', import.meta.url), 'utf8')).trim();
-const url = process.env.DATABASE_URL ?? `postgres://stateplane:${encodeURIComponent(password)}@127.0.0.1:${process.env.STATEPLANE_LOCAL_DB_PORT ?? '55432'}/stateplane`;
+const url = process.env.DATABASE_URL ?? localDatabaseUrl(password);
 const pool = new pg.Pool({ connectionString: url, max: 8 });
 test.after(() => pool.end());
 const sha = value => createHash('sha256').update(value).digest('hex');
@@ -25,6 +26,7 @@ class MemoryR2 {
   objects = new Map();
   started = [];
   stored = [];
+  async createMultipartUpload() { throw new Error('Unexpected multipart upload'); }
   failPut = () => false;
   failDelete = () => false;
   /** Runs before a put reads its body, so a test can hold a write in flight. */
@@ -62,9 +64,10 @@ class MemoryR2 {
     if (this.failDelete(key)) throw new Error('delete: provider unavailable');
     this.objects.delete(key);
   }
-  async list({ startAfter = '', limit = 1000 } = {}) {
-    const after = [...this.objects.keys()].sort().filter(key => key > startAfter);
-    return { objects: after.slice(0, limit).map(key => ({ key })), truncated: after.length > limit };
+  async list({ prefix = '', cursor = '', limit = 1000 } = {}) {
+    const after = this.keys(prefix).sort().filter(key => key > cursor);
+    const objects = after.slice(0, limit).map(key => ({ key }));
+    return after.length > limit ? { objects, truncated: true, cursor: after[limit - 1] } : { objects, truncated: false };
   }
   keys(prefix) { return [...this.objects.keys()].filter(key => key.startsWith(prefix)); }
 }
@@ -1135,6 +1138,25 @@ test('a failed cleanup transaction ends by the page budget even when its ROLLBAC
   f.r2.beforePut = async () => {};
 });
 
+test('a sweep starts over from a stored position it cannot read', async () => {
+  const f = await fixture();
+  const grant = await f.sources.createUpload(f.agent, f.spaceId, 'alpha', { mimeType: 'application/octet-stream', maxBytes: 64 });
+  f.r2.failPut = () => true;
+  await assert.rejects(f.sources.upload(f.agent, f.spaceId, 'alpha', grant.grantId, chunked(Buffer.from('x')),
+    { bytes: 1, mimeType: 'application/octet-stream' }));
+  f.r2.failPut = () => false;
+  const [failed] = await attempts(f.spaceId, grant.grantId);
+  const key = originalKey(f.spaceId, grant.grantId, failed.attempt_id);
+  // A plain key was the position before pages had cursors. The others are damaged.
+  for (const position of ['staging/zzz', '{', '[]', '["a"]', '[1,2]']) {
+    f.r2.objects.set(key, { bytes: Buffer.from('x') });
+    f.r2.objects.set('reconcile/sweep-cursor', { bytes: Buffer.from(position) });
+    await f.reconciler(0).sweep(1000);
+    assert.equal(f.r2.objects.has(key), false, `the pass after ${position} reaches the first key`);
+    assert.equal(f.r2.objects.get('reconcile/sweep-cursor').bytes.length, 0, 'the finished pass clears the position');
+  }
+});
+
 test('a sweep cut off while reading its cursor cancels the provider body, releases it and starts nothing after', async () => {
   for (const [label, pull] of [['stalls', () => new Promise(() => {})],
     ['trickles', async controller => { await sleep(20); controller.enqueue(new Uint8Array([0x61])); }]]) {
@@ -1143,7 +1165,7 @@ test('a sweep cut off while reading its cursor cancels the provider body, releas
     let cancelled = 0;
     const originals = {
       get: async () => { body = new ReadableStream({ pull, cancel() { cancelled++; } }); return { body }; },
-      list: async () => { calls.push('list'); return { keys: [], done: true }; },
+      listPrefix: async () => { calls.push('list'); return { keys: [] }; },
       delete: async () => { calls.push('delete'); },
       put: async () => { calls.push('put'); },
     };

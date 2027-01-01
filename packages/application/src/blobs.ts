@@ -18,6 +18,7 @@ export interface BlobWrite {
   /** Lowercase hex SHA-256 the body must have. */
   sha256?: string;
   contentType?: string;
+  ifAbsent?: boolean;
   signal?: AbortSignal;
 }
 /** `sha256` is the store's own checksum of the stored bytes, when it kept one. */

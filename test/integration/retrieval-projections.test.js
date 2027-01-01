@@ -9,14 +9,15 @@ import { memoryAdapter } from '@superfunctions/db/testing';
 import { createAuthFn, createUser, issueSession } from '@authfn/core';
 import { AuthFnAgentKeys, AuthFnIdentityVerifier } from '../../packages/auth/dist/index.js';
 import { PostgresClaims, PostgresSources, PostgresSpaces, postgresServices } from '../../packages/postgres/dist/index.js';
-import { R2BlobStore } from '../../packages/storage/dist/index.js';
+import { MemoryBlobStore } from '../../packages/storage/dist/index.js';
+import { localDatabaseUrl } from '../../scripts/local-db-url.mjs';
 
 // STA-44 storage only: no service writes projections yet, so projection
 // fixtures use SQL; enqueueing is observed through the real evidence services.
 // A database for these tests and one for the upgrade test, both dropped afterwards.
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const password = process.env.DATABASE_URL ? null : (await readFile(new URL('../../.data/local-db-password', import.meta.url), 'utf8')).trim();
-const baseUrl = process.env.DATABASE_URL ?? `postgres://stateplane:${encodeURIComponent(password)}@127.0.0.1:${process.env.STATEPLANE_LOCAL_DB_PORT ?? '55432'}/stateplane`;
+const baseUrl = process.env.DATABASE_URL ?? localDatabaseUrl(password);
 const urlFor = name => Object.assign(new URL(baseUrl), { pathname: `/${name}` }).toString();
 const [testDatabase, upgradeDatabase] = ['retrieval', 'retrieval_upgrade'].map(kind => `stateplane_${kind}_${randomUUID().replaceAll('-', '')}`);
 const admin = async sql => {
@@ -137,27 +138,6 @@ const work = async spaceId => (await pool.query(`SELECT ref_kind,ref_id,revision
   .map(row => ({ ...row, revision: Number(row.revision), extraction_version: row.extraction_version && Number(row.extraction_version),
     placement_generation: Number(row.placement_generation) }));
 
-/** Just enough of an R2 binding for text ingestion. */
-class MemoryR2 {
-  objects = new Map();
-  async put(key, body, { sha256 } = {}) {
-    const bytes = Buffer.from(await new Response(body).arrayBuffer());
-    if (sha256 !== undefined && sha256 !== digest(bytes)) throw new Error('put: checksum mismatch');
-    this.objects.set(key, { bytes, sha256 });
-    return this.head(key);
-  }
-  async head(key) {
-    const object = this.objects.get(key);
-    if (!object) return null;
-    return { size: object.bytes.length, checksums: object.sha256 ? { sha256: new Uint8Array(Buffer.from(object.sha256, 'hex')).buffer } : {} };
-  }
-  async get(key) {
-    const meta = await this.head(key);
-    return meta && { ...meta, body: new Blob([this.objects.get(key).bytes]).stream() };
-  }
-  async delete(key) { this.objects.delete(key); }
-  async list() { return { objects: [], truncated: false }; }
-}
 const authConfig = { database: memoryAdapter(), namespace: `sta44-${randomUUID()}`, plugins: [] };
 createAuthFn(authConfig);
 const identity = new AuthFnIdentityVerifier(authConfig);
@@ -178,7 +158,7 @@ test('source extraction and claim create, revise, review and deletion enqueue re
   await spaces.create(actor, 'cell-a', spaceId);
   await postgresServices(spaces, new Map([['cell-a', { pool, cursorSecret: randomBytes(32) }]]), 3600)
     .collections.define(actor, spaceId, 'alpha', definition('alpha'));
-  const sources = new PostgresSources(spaces, new Map([['cell-a', { pool, originals: new R2BlobStore(new MemoryR2()) }]]));
+  const sources = new PostgresSources(spaces, new Map([['cell-a', { pool, originals: new MemoryBlobStore() }]]));
   const claims = new PostgresClaims(spaces, new Map([['cell-a', { pool }]]));
   const { sourceId } = await sources.ingestText(actor, spaceId, 'alpha', { idempotencyKey: 'src', text: 'The bridge opened in 1932.' });
   assert.deepEqual(await work(spaceId), [], 'a source without an extraction has nothing to project');
@@ -999,7 +979,7 @@ test('a nonowner cell role writes projections and proves erasure only with the r
     const cellSpaces = spacesFor(cellPool);
     await postgresServices(cellSpaces, new Map([['cell-a', { pool: cellPool, cursorSecret: randomBytes(32) }]]), 3600)
       .collections.define(actor, spaceId, 'gamma', definition('gamma'));
-    const sources = new PostgresSources(cellSpaces, new Map([['cell-a', { pool: cellPool, originals: new R2BlobStore(new MemoryR2()) }]]));
+    const sources = new PostgresSources(cellSpaces, new Map([['cell-a', { pool: cellPool, originals: new MemoryBlobStore() }]]));
     const claims = new PostgresClaims(cellSpaces, new Map([['cell-a', { pool: cellPool }]]));
     const { sourceId } = await sources.ingestText(actor, spaceId, 'gamma', { idempotencyKey: 'src', text: 'The bridge opened in 1932.' });
     await sources.extract(actor, spaceId, 'gamma', sourceId);

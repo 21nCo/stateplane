@@ -3,3 +3,4 @@ export const fixtureActor: ActorContext = { principalId: 'fixture-owner', creden
 export * from './conformance.js';
 export * from './memory-store.js';
 export * from './scenarios/records.js';
+export * from './memory-drive.js';

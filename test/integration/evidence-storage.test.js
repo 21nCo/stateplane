@@ -6,11 +6,12 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { PostgresAuthority, PostgresSpaces, SourceUploadReconciler } from '../../packages/postgres/dist/index.js';
+import { localDatabaseUrl } from '../../scripts/local-db-url.mjs';
 
 // STA-32 storage only: no service writes these tables yet, so fixtures use SQL.
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const password = process.env.DATABASE_URL ? null : (await readFile(new URL('../../.data/local-db-password', import.meta.url), 'utf8')).trim();
-const baseUrl = process.env.DATABASE_URL ?? `postgres://stateplane:${encodeURIComponent(password)}@127.0.0.1:${process.env.STATEPLANE_LOCAL_DB_PORT ?? '55432'}/stateplane`;
+const baseUrl = process.env.DATABASE_URL ?? localDatabaseUrl(password);
 const names = ['evidence', 'evidence_upgrade'].map(kind => `stateplane_${kind}_${randomUUID().replaceAll('-', '')}`);
 const urlFor = name => { const url = new URL(baseUrl); url.pathname = `/${name}`; return url.toString(); };
 async function admin(sql) {
@@ -764,7 +765,7 @@ test('a nonowner cell role proves evidence erasure only with the evidence grants
       .next_attempt_at;
     const before = await scheduled();
     const listed = [];
-    const store = { list: async prefix => { listed.push(prefix); return { keys: [], done: true }; }, delete: async () => {} };
+    const store = { listPrefix: async prefix => { listed.push(prefix); return { keys: [] }; }, delete: async () => {} };
     await new SourceUploadReconciler({ pool: cellPool, originals: store }, 0).erase(500, 5000);
     assert.ok(listed.some(prefix => prefix.startsWith('originals/')) && listed.some(prefix => prefix.startsWith('staging/')));
     assert.ok((await scheduled()) > before, 'its next attempt waits for the grant to end');
