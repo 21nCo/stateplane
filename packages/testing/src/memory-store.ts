@@ -8,15 +8,10 @@ import {
   type RecordEvent, type RecordFilter, type RecordMutation, type RecordRef, type RecordSort, type RecordState,
   type ScalarPredicate, type ScopeRef, type UniqueValue
 } from '@stateplane/engine';
-import type { ConformanceClock, ConformanceHost } from './conformance.js';
+import { labelDefinition, type ConformanceClock, type ConformanceHost } from './conformance.js';
 
 const spaceId = 'test-space' as SpaceId;
 const credential = { kind: 'session', credentialId: 'test-credential', userPrincipalId: 'test-owner' } as const;
-const labels: CollectionDefinition = {
-  slug: 'entries', version: 1, unique: [], filterable: [], sortable: [],
-  schema: { $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object', additionalProperties: false,
-    properties: { label: { type: 'string' } }, required: ['label'] }
-};
 const grants: readonly Capability[] = ['records:read', 'records:write', 'events:read', 'schema:write'];
 const denied = (): never => { throw new EngineError('FORBIDDEN'); };
 const missing = (): never => { throw new EngineError('NOT_FOUND'); };
@@ -100,7 +95,7 @@ export class MemoryEngineStore implements EngineStore {
   private closed = false;
   private readOnly = false;
   private credentialExpiresAt: number | null = null;
-  constructor(private readonly clock: ConformanceClock, input: CollectionDefinition = labels,
+  constructor(private readonly clock: ConformanceClock, input: CollectionDefinition = labelDefinition,
     private readonly retentionMs = 60_000) {
     const definition = validateParsedDefinition(input);
     if (definition.version !== 1 || !validVersion(retentionMs)) invalid();
@@ -128,12 +123,23 @@ export class MemoryEngineStore implements EngineStore {
   async transaction<T>(input: AdmittedScope, run: (tx: EngineTx) => Promise<T>): Promise<T> {
     const { signal, ...rest } = input;
     const scope = { ...structuredClone(rest), signal };
-    const prior = this.tail;
-    let release!: () => void;
-    this.tail = new Promise<void>(resolve => { release = resolve; });
-    await prior;
+    const release = await this.turn(scope);
     try { return await this.isolated(scope, run); }
     finally { release(); }
+  }
+  /** Transactions run one at a time, in order. Poll, because a controlled clock sets no timer. */
+  private async turn({ deadline, signal }: AdmittedScope): Promise<() => void> {
+    let release!: () => void, ready = false;
+    const prior = this.tail.then(() => { ready = true; });
+    this.tail = new Promise<void>(resolve => { release = resolve; });
+    while (!ready) {
+      if (signal?.aborted || this.clock.now() >= deadline) {
+        void prior.then(release);
+        throw new EngineError('RATE_LIMITED');
+      }
+      await Promise.race([prior, new Promise(resolve => { setTimeout(resolve, 5); })]);
+    }
+    return release;
   }
 
   private async isolated<T>(scope: AdmittedScope, run: (tx: EngineTx) => Promise<T>): Promise<T> {
@@ -162,8 +168,10 @@ export class MemoryEngineStore implements EngineStore {
     const { rows, receipts, events, cursors } = state;
     const pending = new Set<string>(), deleting = new Set<string>();
     const finalizers: Array<(time: number) => void> = [];
+    const replayed = new Set<Saved>();
     let staged: Staged | undefined;
-    let open = true, committed = false, failure: unknown;
+    let open = true, sealed = false, committed = false, failure: unknown;
+    let mutations = Promise.resolve();
     // Synchronous operations finish before returning a promise. Even a caught rejection poisons the unit.
     function perform<R>(fn: () => R): Promise<R> {
       try {
@@ -177,6 +185,15 @@ export class MemoryEngineStore implements EngineStore {
         void result.catch(() => {});
         return result;
       }
+    }
+    function mutation<R>(work: () => Promise<R>): Promise<R> {
+      if (sealed) return perform(() => invalid('Transaction ended'));
+      const result = mutations.then(() => {
+        if (failure) throw failure;
+        return work();
+      }).catch(error => { failure ??= error; throw error; });
+      mutations = result.then(() => {}, () => {});
+      return result;
     }
     const unavailable = () => perform(denied);
     function handle(receipt: Receipt, replayed: boolean): ReceiptHandle {
@@ -198,10 +215,7 @@ export class MemoryEngineStore implements EngineStore {
     function discover(ref: CollectionRef) {
       return allows(ref, 'schema:write') || allows(ref, 'records:read') || allows(ref, 'records:write');
     }
-    function lookup(ref: RecordRef) {
-      if (!allows(ref, 'records:read') && !allows(ref, 'records:write')) denied();
-      return live(rows.get(ref.id));
-    }
+    const lookup = (ref: RecordRef) => live(rows.get(ref.id));
     function filter(query: RecordFilter, paging = false) {
       requireAccess(query, 'records:read');
       if (!paging && 'cursor' in query) invalid();
@@ -211,9 +225,10 @@ export class MemoryEngineStore implements EngineStore {
       for (const { field, kind } of predicates) {
         if (!definition.filterable.includes(field) || !ready.includes(field)) throw new EngineError('SCHEMA_CONFLICT');
         const node = definition.schema.properties![field];
-        if (kind !== 'null' && kind !== indexKind(node)) invalid();
+        if (kind !== 'null' && kind !== indexKind(node)) throw new EngineError('SCHEMA_CONFLICT');
       }
-      return Array.from(rows.values()).filter(row => !row.record.tombstone && predicates.every(p => matches(row, p)));
+      const found = Array.from(rows.values()).filter(row => !row.record.tombstone && predicates.every(p => matches(row, p)));
+      return { found, predicates, sort };
     }
     function page(operation: 'events' | 'query', limit: number, cursor?: string, predicates?: readonly ScalarPredicate[],
       sort?: RecordSort) {
@@ -231,6 +246,7 @@ export class MemoryEngineStore implements EngineStore {
     const tx: EngineTx = {
       scope: Object.freeze({ ...scope, credential: Object.freeze(scope.credential),
         scopes: Object.freeze(scope.scopes.map(item => Object.freeze(item))) }),
+      mutation,
       recheck: () => perform(recheck),
       policy: refs => perform(() => refs.map(policy)),
       collection: ref => perform(() => discover(ref) ? structuredClone(state.collection) : denied()),
@@ -243,15 +259,20 @@ export class MemoryEngineStore implements EngineStore {
         requireAccess(change, 'schema:write');
         if (scope.mode !== 'write') denied();
         const previous = state.collection;
-        if (staged || change.expectedVersion !== previous.definition.version) throw new EngineError('SCHEMA_CONFLICT');
         const definition = validateParsedDefinition(change.definition);
+        if (definition.slug !== target.collectionId || (change.expectedVersion === null && definition.version !== 1))
+          throw new EngineError('SCHEMA_UNSUPPORTED');
+        if (staged || change.expectedVersion !== previous.definition.version) throw new EngineError('SCHEMA_CONFLICT');
         compatibleParsed(previous.definition, definition);
         const pendingFields = declaredFields(definition.filterable, definition.sortable).filter(field => !previous.ready.includes(field));
         state.collection = { ...previous, definition, pending: pendingFields };
         state.versions.push(definition);
         return structuredClone(state.collection);
       }),
-      record: ref => perform(() => lookup(ref)),
+      record: ref => perform(() => {
+        requireAccess(ref, pending.size && !staged && allows(ref, 'records:write') ? 'records:write' : 'records:read');
+        return lookup(ref);
+      }),
       byKey: key => perform(() => {
         requireAccess(key, 'records:read');
         const normalized = keyIdentity(key.mode, key.normalizedKey);
@@ -265,9 +286,11 @@ export class MemoryEngineStore implements EngineStore {
         if (!identifier(key.idempotencyKey) || utf8Bytes(key.idempotencyKey) > MAX_INDEX_PART_BYTES ||
           !/^(batch:)?(create|replace|patch|delete)$/.test(key.operation)) invalid();
         const id = identity(key), saved = receipts.get(id);
-        if (saved && (!saved.receipt.expiresAt || Date.parse(saved.receipt.expiresAt) > now()))
+        if (saved && (!saved.receipt.expiresAt || replayed.has(saved) || Date.parse(saved.receipt.expiresAt) > now())) {
+          replayed.add(saved);
           return { state: 'replay' as const, collectionId: target.collectionId, requestDigest: saved.digest,
             receipt: handle(saved.receipt, true) };
+        }
         if (scope.mode !== 'write') throw new EngineError('SPACE_UNAVAILABLE');
         if (pending.has(id)) throw new EngineError('RECEIPT_PENDING');
         pending.add(id);
@@ -309,11 +332,12 @@ export class MemoryEngineStore implements EngineStore {
         if (item.reserved || record.ref.id !== change.ref.id || record.revision !== change.revision ||
           record.tombstone !== (change.mode === 'retain')) malformed();
         if (change.mode === 'replace' && !same(item.unique, change.unique)) malformed();
-        const tuples = new Set(item.unique.map(tuple));
-        for (const other of rows.values()) {
-          if (other === item.row) continue;
-          const duplicate = other.record.keyMode === record.keyMode && other.record.normalizedKey === record.normalizedKey;
-          if (duplicate || other.unique.some(value => tuples.has(tuple(value)))) checkReservation(other.record);
+        const others = Array.from(rows.values()).filter(row => row !== item.row);
+        if (others.some(row => row.record.keyMode === record.keyMode && row.record.normalizedKey === record.normalizedKey))
+          throw new EngineError('KEY_RESERVED');
+        for (const value of item.unique) {
+          const holder = others.find(row => row.unique.some(taken => tuple(taken) === tuple(value)));
+          if (holder) checkReservation(holder.record);
         }
         item.row.unique = item.unique;
         item.reserved = true;
@@ -344,11 +368,11 @@ export class MemoryEngineStore implements EngineStore {
         return handle(receipt, false);
       }),
       query: query => perform(() => {
-        const candidates = filter(query, true), compare = orderBy(query.sort);
-        const { after, next } = page('query', query.limit, query.cursor, query.predicates, query.sort);
+        const { found, predicates, sort } = filter(query, true), compare = orderBy(sort);
+        const { after, next } = page('query', query.limit, query.cursor, predicates, sort);
         const records: RecordState[] = [];
         let bytes = 0, last: Row | undefined;
-        for (const row of candidates.sort(compare)) {
+        for (const row of found.sort(compare)) {
           if (typeof after === 'object' && compare(row, after) <= 0) continue;
           bytes += utf8Bytes(row.record.canonicalData);
           if (records.length >= query.limit || bytes > MAX_PAGE_BYTES)
@@ -358,13 +382,13 @@ export class MemoryEngineStore implements EngineStore {
         }
         return { records, nextCursor: null, schemaVersion: state.collection.definition.version };
       }),
-      count: query => perform(() => filter(query).length),
-      exists: query => perform(() => filter(query).length > 0),
+      count: query => perform(() => filter(query).found.length),
+      exists: query => perform(() => filter(query).found.length > 0),
       events: query => perform(() => {
         requireAccess(query, 'events:read');
         const { after, next } = page('events', query.limit, query.cursor);
-        const start = typeof after === 'number' ? after : 0, end = start + query.limit;
-        return { events: structuredClone(events.slice(start, end)), nextCursor: events.length > end ? next(end) : null };
+        const start = typeof after === 'number' ? after : 0, found = events.slice(start, start + query.limit);
+        return { events: structuredClone(found), nextCursor: found.length ? next(start + found.length) : query.cursor ?? null };
       }),
       projection: ref => perform(() => {
         requireAccess(ref, 'records:read');
@@ -388,12 +412,16 @@ export class MemoryEngineStore implements EngineStore {
     };
     try {
       const result = await run(tx);
+      sealed = true;
+      await mutations;
       open = false;
       if (failure) throw failure;
       if (staged || pending.size || deleting.size) malformed();
       recheck();
       const time = now();
       for (const finalize of finalizers) finalize(time);
+      for (const { receipt } of replayed)
+        if (Date.parse(receipt.expiresAt) <= time) throw new EngineError('RECEIPT_EXPIRED');
       this.state = state;
       committed = true;
       return result;
@@ -409,8 +437,8 @@ export const memoryHost: ConformanceHost = {
       time += ms;
     } };
   },
-  async open(clock) {
-    const store = new MemoryEngineStore(clock);
+  async open(clock, definition) {
+    const store = new MemoryEngineStore(clock, definition);
     return { store, collection: store.collection, admit: mode => store.admit(mode), close: () => store.close() };
   }
 };

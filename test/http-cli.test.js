@@ -9,6 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { platform } from 'node:os';
 import { createHttpHandler } from '../packages/api/dist/index.js';
+import { errorContracts } from '../packages/contracts/dist/index.js';
 import { PostgresSpaces, AuthorityError, AuthorityTransaction, postgresServices } from '../packages/postgres/dist/index.js';
 import { StateplaneHttpClient, StateplaneCliError } from '../packages/cli/dist/index.js';
 import { saveToken, loadToken, removeToken, configureToken, removeTrackedTokens,
@@ -100,6 +101,19 @@ function assertErrorParity(http,cli) {
   assert.match(direct.requestId,/^[a-zA-Z0-9_-]{1,80}$/);
   assert.match(fromCli.requestId,/^[a-zA-Z0-9_-]{1,80}$/);
 }
+
+test('HTTP answers take the status of every stable code from the one error table',async()=>{
+  const state=fixture();const handler=createHttpHandler(state);
+  const answer=async code=>{
+    state.services.spaces.get=async()=>{ throw Object.assign(new Error('failed'),{code}); };
+    const response=await handler(new Request('http://127.0.0.1/v1/spaces/sp_a',{headers:{authorization:'Bearer secret-test-token'}}));
+    return [response.status,(await response.json()).error.code];
+  };
+  for (const [code,contract] of Object.entries(errorContracts)) assert.deepEqual(await answer(code),[contract.status,code]);
+  const entry=errorContracts.CONFLICT,{status}=entry;
+  entry.status=418;
+  try { assert.deepEqual(await answer('CONFLICT'),[418,'CONFLICT']); } finally { entry.status=status; }
+});
 
 test('HTTP and installed CLI observe the same receipt; revocation and cursor errors stay structured',async t=>{
   const state=fixture();const handler=createHttpHandler(state);const {server,endpoint}=await serve(handler);

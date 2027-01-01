@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { parseRevision, sha256Hex } from '@stateplane/contracts';
-import type { AdmittedScope, CollectionRef, EngineStore, Receipt, RecordChange } from '@stateplane/engine';
+import type { AdmittedScope, CollectionDefinition, CollectionRef, EngineStore, Receipt, RecordChange } from '@stateplane/engine';
 
 /** Hosts inject the same controlled Unix-millisecond clock into admission and storage. */
 export interface ConformanceClock { now(): number; advance(milliseconds: number): Promise<void> }
@@ -11,24 +11,33 @@ export interface EngineFixture {
   admit(mode: AdmittedScope['mode']): Promise<AdmittedScope>;
   close(): Promise<void>;
 }
+/** A required string label, and no unique or typed indexes. */
+export const labelDefinition: CollectionDefinition = {
+  slug: 'entries', version: 1, unique: [], filterable: [], sortable: [],
+  schema: { $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object', additionalProperties: false,
+    properties: { label: { type: 'string' } }, required: ['label'] }
+};
 /**
- * Each open creates an isolated empty v1 records collection with a required
- * string label and no unique or typed indexes. Supply a fresh clock per case.
+ * Each open creates an isolated empty v1 records collection with the given
+ * definition and every declared index ready. Supply a fresh clock per case.
+ * Receipts last at least 3 seconds, and the clock may be the real one.
  * Run against the real adapter. Fixtures must not expose storage internals.
  */
 export interface ConformanceHost {
   clock(): ConformanceClock;
-  open(clock: ConformanceClock): Promise<EngineFixture>;
+  open(clock: ConformanceClock, definition: CollectionDefinition): Promise<EngineFixture>;
 }
 export interface ConformanceScenario {
   name: string;
+  /** Defaults to labelDefinition. */
+  definition?: CollectionDefinition;
   run(fixture: EngineFixture, clock: ConformanceClock): Promise<void>;
 }
 
 /** Async and runner-neutral, so hosts can register individual scenarios and own their timeouts. */
 export async function runScenario(host: ConformanceHost, scenario: ConformanceScenario): Promise<void> {
   const clock = host.clock();
-  const fixture = await host.open(clock);
+  const fixture = await host.open(clock, scenario.definition ?? labelDefinition);
   try { await scenario.run(fixture, clock); }
   finally { await fixture.close(); }
 }
@@ -69,7 +78,7 @@ export const engineScenarios: readonly ConformanceScenario[] = [
     async run(f) {
       const command = create(f.collection);
       const first = await write(f, command, 'first-create');
-      await assert.rejects(write(f, command, 'second-create'), { code: 'UNIQUE_CONFLICT' });
+      await assert.rejects(write(f, command, 'second-create'), { code: 'KEY_RESERVED' });
       await f.store.transaction(await f.admit('read'), async tx => {
         const row = await tx.byKey({ ...f.collection, mode: 'external', normalizedKey: 'entry' });
         assert.equal(row?.ref.id, first.ref.id);

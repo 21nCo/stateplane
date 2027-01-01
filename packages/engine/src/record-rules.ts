@@ -145,6 +145,7 @@ export function keyIdentity(mode: ScopedKey['mode'], key: string): string {
   return key;
 }
 
+/** The holder of a unique tuple decides the code. A taken external key is KEY_RESERVED whether its holder is live or deleted. */
 export function checkReservation(owner: Pick<RecordState, 'tombstone'>): never {
   throw new EngineError(owner.tombstone ? 'KEY_RESERVED' : 'UNIQUE_CONFLICT');
 }
