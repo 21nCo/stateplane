@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { checkedBody, createDriveDeps, createDriveServices, runDriveTransaction, TransportFailure } from '../packages/application/dist/index.js';
+import { checkedBody, createDriveDeps, createDriveServices, driveDigest, runDriveTransaction, TransportFailure } from '../packages/application/dist/index.js';
 import { verifyUpload } from '../packages/application/dist/drive/verify.js';
+import { fingerprint } from '../packages/engine/dist/index.js';
 import { createMemoryMultipart, MemoryBlobStore } from '../packages/storage/dist/index.js';
 import { createMemoryDriveStore } from '../packages/testing/dist/index.js';
 import { localDatabaseUrl } from '../scripts/local-db-url.mjs';
@@ -328,4 +329,9 @@ test('one check of length and digest passes a body through or errors it', async 
   for (const bad of [[data.length - 1, sha256], [data.length + 1, sha256], [data.length, '0'.repeat(64)]])
     await assert.rejects(run(...bad), /corrupt/);
   await assert.rejects(run(data.length, sha256, () => { throw new Error('stopped'); }), /stopped/);
+});
+
+test('Drive hashes a request as the engine does, with keys in UTF-8 order', async () => {
+  const request = { '\u{10000}': 1, '\uE000': [null, { b: 'x', a: true }], z: 2, aa: 3, a: 4 };
+  assert.equal(await driveDigest(request), await fingerprint(request));
 });

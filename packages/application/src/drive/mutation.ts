@@ -14,6 +14,9 @@ export function driveText(input: unknown, maxBytes = 512): string {
   return input;
 }
 
+// The engine orders keys the same way. Plain sort() differs for characters above U+FFFF.
+const byUtf8 = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
+
 // Only data properties participate. Do not invoke accessors or JSON serialization hooks.
 function canonical(value: unknown, depth: number): string {
   if (depth > 32) fail('INVALID_ARGUMENT');
@@ -32,7 +35,7 @@ function canonical(value: unknown, depth: number): string {
   }
   const proto = Object.getPrototypeOf(value);
   if ((proto !== Object.prototype && proto !== null) || keys.some(k => typeof k !== 'string')) fail('INVALID_ARGUMENT');
-  return '{' + (keys as string[]).sort().map(k => JSON.stringify(k) + ':' + field(k)).join(',') + '}';
+  return '{' + (keys as string[]).sort(byUtf8).map(k => JSON.stringify(k) + ':' + field(k)).join(',') + '}';
 }
 
 export async function driveDigest(request: unknown): Promise<string> {
