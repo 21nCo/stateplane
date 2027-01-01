@@ -48,7 +48,7 @@ async function stage(tx: EngineTx, target: CollectionRef, fields: Record<string,
   const recordId = fields.id as string, expectedRevision = fields.expectedRevision as Revision;
   let previous: Record<string, Json> | undefined;
   if (operation !== 'create') {
-    const current = await tx.record({ ...target, id: recordId });
+    const current = await tx.preimage({ ...target, id: recordId });
     nextRevision(current, expectedRevision);
     if (operation !== 'delete') previous = parseJson(current!.canonicalData) as Record<string, Json>;
   }
@@ -70,9 +70,8 @@ async function stage(tx: EngineTx, target: CollectionRef, fields: Record<string,
   return { ref, revision };
 }
 
-async function execute(tx: EngineTx, collection: CollectionRef, text: string, route?: RecordMutation,
+async function execute(tx: EngineTx, target: CollectionRef, text: string, route?: RecordMutation,
   replayOnly = false): Promise<ReceiptHandle> {
-  const target = { spaceId: collection.spaceId, collectionId: collection.collectionId };
   const facts = await authorize(tx, target);
   const fields = envelope(text, route);
   const operation = requestOperation(fields);
@@ -97,11 +96,16 @@ async function execute(tx: EngineTx, collection: CollectionRef, text: string, ro
   return tx.appendFacts({ key, requestDigest, ...staged });
 }
 
+/** One whole mutation at a time, so an overlapping retry finds the finished receipt and a caught failure still rolls back. */
+function enter(tx: EngineTx, { spaceId, collectionId }: CollectionRef, text: string, route?: RecordMutation, replayOnly = false) {
+  return tx.mutation(inner => execute(inner, { spaceId, collectionId }, text, route, replayOnly));
+}
+
 /** Pass a v1 JSON envelope. Only call committed() after the surrounding transaction resolves. */
-export const mutateRecord = (tx: EngineTx, collection: CollectionRef, text: string) => execute(tx, collection, text);
-export const replayRecord = (tx: EngineTx, collection: CollectionRef, text: string) => execute(tx, collection, text, undefined, true);
+export const mutateRecord = (tx: EngineTx, collection: CollectionRef, text: string) => enter(tx, collection, text);
+export const replayRecord = (tx: EngineTx, collection: CollectionRef, text: string) => enter(tx, collection, text, undefined, true);
 /** A routed request may omit operation. A conflicting operation is never silently overridden. */
-export const createRecord = (tx: EngineTx, collection: CollectionRef, text: string) => execute(tx, collection, text, 'create');
-export const replaceRecord = (tx: EngineTx, collection: CollectionRef, text: string) => execute(tx, collection, text, 'replace');
-export const patchRecord = (tx: EngineTx, collection: CollectionRef, text: string) => execute(tx, collection, text, 'patch');
-export const tombstoneRecord = (tx: EngineTx, collection: CollectionRef, text: string) => execute(tx, collection, text, 'delete');
+export const createRecord = (tx: EngineTx, collection: CollectionRef, text: string) => enter(tx, collection, text, 'create');
+export const replaceRecord = (tx: EngineTx, collection: CollectionRef, text: string) => enter(tx, collection, text, 'replace');
+export const patchRecord = (tx: EngineTx, collection: CollectionRef, text: string) => enter(tx, collection, text, 'patch');
+export const tombstoneRecord = (tx: EngineTx, collection: CollectionRef, text: string) => enter(tx, collection, text, 'delete');
