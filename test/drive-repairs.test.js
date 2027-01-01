@@ -309,8 +309,10 @@ test('a part ends at its deadline when the store took the whole body and never a
     taken += (await new Response(args[3]).arrayBuffer()).byteLength;
     return new Promise(resolve => { answer = resolve; });
   };
-  const late = new Promise((_, reject) => setTimeout(reject, 3000, new Error('waited past the deadline')).unref());
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(reject, 3000, new Error('waited past the deadline')); });
   await assert.rejects(Promise.race([part(), late]), { code: 'BACKPRESSURE' });
+  clearTimeout(timer);
   assert.equal(taken, data.length);
   // The store may still have taken it, also when its answer comes late.
   answer({ partNumber: 1, etag: 'test-late' });
