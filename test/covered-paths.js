@@ -9,7 +9,7 @@ import ts from 'typescript';
 export const COVERED = {
   'aggregations.ts': ['*'],
   'commit-deadline.ts': ['*'],
-  'index.ts': ['comparison', 'predicateColumn', 'sqlOperator', 'validPredicateValue', 'valueString', 'scalarString', 'predicateFilter',
+  'authority.ts': ['comparison', 'predicateColumn', 'sqlOperator', 'validPredicateValue', 'valueString', 'scalarString', 'predicateFilter',
     'snapshotPredicates', 'parseSerializedPredicates', 'predicateDataKeys', 'snapshotInValues', 'snapshotPredicate', 'arrayHas',
     'validScope', 'mapValues', 'setValues', 'AuthorityTransaction.close', 'AuthorityTransaction.checkScope',
     'AuthorityTransaction.compilePredicates'],
