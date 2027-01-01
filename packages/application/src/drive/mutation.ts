@@ -68,11 +68,19 @@ export async function withDriveMutation(tx: DriveTx, command: DriveIntent,
   if (intent.operation === 'create_root' && !tx.scope.owner) fail('FORBIDDEN');
   await tx.require(driveAccess(intent));
   const replay = await tx.receipt(intent);
-  if (replay) return replay;
+  if (replay) return disclosed(tx, intent, replay);
   if (tx.scope.readOnly || tx.scope.mode === 'read') fail('SPACE_UNAVAILABLE');
   const result = await apply();
   if (result.collectionId !== (intent.destinationCollectionId ?? intent.sourceCollectionId)) fail('CONFLICT');
-  return tx.saveReceipt(intent, result);
+  return disclosed(tx, intent, await tx.saveReceipt(intent, result));
+}
+
+/** These four need no right to read, so their receipt names the content only for a caller who has it.
+ * It changes the view in place, because the store still sets the times in it. */
+async function disclosed(tx: DriveTx, intent: DriveIntent, view: DriveReceipt): Promise<DriveReceipt> {
+  if (['rename', 'delete', 'restore', 'move'].includes(intent.operation) &&
+    !await tx.allows({ collectionId: intent.sourceCollectionId, capability: 'files:read' })) view.version = view.sha256 = null;
+  return view;
 }
 
 export async function assertDriveLocks(tx: DriveTx, targets: readonly LockTarget[], token?: string): Promise<void> {
@@ -250,7 +258,7 @@ export async function runDriveTransaction<T>(raw: DriveTx, run: (tx: DriveTx) =>
   function guard(name: keyof DriveTx, [first, second]: unknown[]) {
     const { mode, readOnly, owner } = raw.scope;
     if (effects.has(name) && (mode === 'read' || readOnly)) fail('SPACE_UNAVAILABLE');
-    if (name === 'roots' || name === 'now' || name === 'require' || name === 'recheck') return;
+    if (name === 'roots' || name === 'now' || name === 'require' || name === 'recheck' || name === 'allows') return;
     if (name === 'receipt' || name === 'saveReceipt') {
       const intent = first as DriveIntent;
       if (intent.operation === 'create_root' && !owner) fail('FORBIDDEN');
@@ -309,7 +317,7 @@ export async function runDriveTransaction<T>(raw: DriveTx, run: (tx: DriveTx) =>
           lockExpiry = Math.min(lockExpiry, Date.parse(lock.expiresAt));
         }
         if (name === 'saveRoot' && args[1] === null) created.add((args[0] as DriveRoot).collectionId);
-        return name === 'saveReceipt' ? result : structuredClone(result);
+        return name === 'saveReceipt' || name === 'receipt' ? result : structuredClone(result);
       })();
       const done = task.then(() => {}, error => { failure ??= { error }; });
       pending.add(done);

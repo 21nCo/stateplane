@@ -10,6 +10,7 @@ import { localDatabaseUrl } from '../scripts/local-db-url.mjs';
 const spaceId = 'test-space', ownerId = 'test-owner', collectionId = 'test-drive';
 const owner = { kind: 'session', credentialId: 'test-session', userPrincipalId: ownerId };
 const agent = { kind: 'api-key', credentialId: 'test-agent' };
+const writer = { kind: 'api-key', credentialId: 'test-writer' };
 const at = { collectionId, parentId: null };
 const data = new TextEncoder().encode('content');
 const sha256 = createHash('sha256').update(data).digest('hex');
@@ -19,7 +20,8 @@ function setup() {
   const access = ['files:read', 'files:write'].map(capability => ({ collectionId, capability }));
   const store = createMemoryDriveStore({ spaceId, ownerId,
     roots: [{ collectionId, name: 'Drive', reserved: false, revision: 1, createdAt: stamp, updatedAt: stamp, deletedAt: null }],
-    agents: [{ credentialId: agent.credentialId, principalId: 'test-principal', access }] });
+    agents: [{ credentialId: agent.credentialId, principalId: 'test-principal', access },
+      { credentialId: writer.credentialId, principalId: 'test-writer', access: [access[1]] }] });
   const blobs = new MemoryBlobStore();
   const multipart = { ...createMemoryMultipart(blobs) };
   const options = { store, blobs, multipart };
@@ -120,10 +122,25 @@ test('a read hands out its body only if rights, file, version and placement stil
       return { ...found, body: new ReadableStream({ pull(c) { if (sent) c.close(); else { sent = true; c.enqueue(bytes); } },
         cancel() { cancelled++; } }, { highWaterMark: 0 }) };
     } };
-    const read = createDriveServices(createDriveDeps({ ...f.options, store, blobs })).drive.read(agent, spaceId, ref, { range });
+    const read = createDriveServices(createDriveDeps({ ...f.options, store, blobs })).read(agent, spaceId, ref, { range });
     if (code) await assert.rejects(read, { code });
     else assert.equal(await new Response((await read).body).text(), range ? 'on' : 'content');
     await new Promise(setImmediate);
     assert.equal(cancelled, code ? 1 : 0);
+  }
+});
+
+test('a receipt of a rename, move, delete or restore names the content only for a caller who may read it', async () => {
+  for (const [caller, seen] of [[writer, [null, null]], [agent, [1, sha256]], [owner, [1, sha256]]]) {
+    const { drive, upload } = setup();
+    const { nodeId, revision } = await upload();
+    const ref = { collectionId, nodeId };
+    for (const [step, change] of [{ op: 'rename', name: 'second' }, { op: 'move', to: at, name: 'third' },
+      { op: 'delete' }, { op: 'restore' }].entries()) {
+      const command = { ...ref, ...change, expectedRevision: revision + step, idempotencyKey: 'test-' + change.op };
+      const first = await drive.mutate(caller, spaceId, command), replay = await drive.mutate(caller, spaceId, command);
+      assert.deepEqual([first.version, first.sha256], seen, change.op);
+      assert.deepEqual(replay, { ...first, replayed: true });
+    }
   }
 });

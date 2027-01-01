@@ -86,6 +86,21 @@ test('receipt replay precedes CAS, survives readOnly and expires on the authorit
   assert.equal(store.jobs().length, 1);
 });
 
+test('every view of a new receipt gets the times of the commit and nothing else', async () => {
+  const { run, advance } = setup();
+  const node = folder('first');
+  const views = await run(async tx => {
+    const saved = await save(tx, node), again = await save(tx, node);
+    saved.nodeId = again.nodeId = null;
+    advance(25);
+    return [saved, again];
+  });
+  const stored = await run(tx => save(tx, node));
+  assert.equal(stored.committedAt, new Date(time + 25).toISOString());
+  assert.equal(stored.nodeId, node.nodeId);
+  assert.deepEqual(views, [{ ...stored, nodeId: null, replayed: false }, { ...stored, nodeId: null }]);
+});
+
 test('rollback, missing facts and swallowed failures leave no publication or receipt', async () => {
   const { store, run } = setup();
   const n = folder('one');

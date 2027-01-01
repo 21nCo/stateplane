@@ -49,6 +49,9 @@ export interface DriveTx extends JobPort {
   now(): Promise<number>;
   require(access: readonly DriveAccess[]): Promise<void>;
   recheck(): Promise<void>;
+  /** Whether the caller holds this grant, without a refusal. It admits nothing and never fails for a missing grant
+   * or collection. Recheck a yes with all other authority before the commit. */
+  allows(access: DriveAccess): Promise<boolean>;
 
   /** Filter before paging, including lookahead. Use name key then stable ID in byte order. */
   roots(deleted: boolean, cursor?: string): Promise<Page<DriveRoot>>;
@@ -93,7 +96,9 @@ export interface DriveTx extends JobPort {
    * requested and stored endpoints before mismatch or replay, including the original grants.
    * Compare canonical digest before CAS. Expiry is a new request. Deny misses in readOnly. */
   receipt(intent: DriveIntent): Promise<DriveReceipt | null>;
-  /** Fill the reserved receipt exactly once. A replay preserves all facts except replayed. */
+  /** Fill the reserved receipt exactly once. A replay preserves all facts except replayed.
+   * receipt and saveReceipt return views private to this callback, which may blank a field in them. The stored receipt
+   * keeps every fact. Finalizing sets the two times, and nothing else, in the stored receipt and in each view of it. */
   saveReceipt(intent: DriveIntent, result: DriveResult): Promise<DriveReceipt>;
   /** Audit and immutable local event, pending marker and drive.changed intent together.
    * Same-collection move has one event. Crossing writes a target create and a source

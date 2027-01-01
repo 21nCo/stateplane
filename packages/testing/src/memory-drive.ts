@@ -255,6 +255,11 @@ function memoryTx(db: State, scope: DriveAdmission, check: () => void, agent: Me
     async now() { return now(); },
     async require(access) { requireAccess(access); admitted.push(...access); },
     async recheck() { requireAccess(admitted); },
+    async allows({ collectionId, capability }) {
+      check();
+      const root = db.roots.get(collectionId);
+      return !!root && visible(root, capability);
+    },
     async enqueue(job) { db.jobs.push(job); },
     async roots(deleted, cursor) {
       return page({ operation: 'roots', collectionId: null, deleted }, cursor,
@@ -363,7 +368,8 @@ function memoryTx(db: State, scope: DriveAdmission, check: () => void, agent: Me
 function memoryReceipts(db: State, scope: DriveAdmission, authorize: (a: DriveAccess[]) => void,
   now: () => number, ttl: number): Pick<DriveTx, 'receipt' | 'saveReceipt'> & { finalize(): void } {
   const reserved = new Map<string, DriveIntent>();
-  const pending = new Map<string, DriveReceipt>();
+  /** Every view of a receipt of this transaction that was handed out. */
+  const pending = new Map<string, DriveReceipt[]>();
   const replayed = new Set<DriveReceipt>();
   const identity = (i: DriveIntent) => key(scope.credential.credentialId, i.operation, i.idempotencyKey);
   const times = () => {
@@ -380,8 +386,11 @@ function memoryReceipts(db: State, scope: DriveAdmission, authorize: (a: DriveAc
         if ((old.operation !== 'create_root' && old.sourceCollectionId !== intent.sourceCollectionId) ||
           old.destinationCollectionId !== intent.destinationCollectionId || old.requestDigest !== intent.requestDigest)
           fail('IDEMPOTENCY_MISMATCH');
-        if (!pending.has(id)) replayed.add(row.receipt);
-        return { ...row.receipt, replayed: true };
+        const view = { ...row.receipt, replayed: true };
+        const views = pending.get(id);
+        if (views) views.push(view);
+        else replayed.add(row.receipt);
+        return view;
       }
       if (scope.readOnly || scope.mode === 'read') fail('SPACE_UNAVAILABLE');
       if (reserved.has(id)) fail('RECEIPT_PENDING');
@@ -395,15 +404,14 @@ function memoryReceipts(db: State, scope: DriveAdmission, authorize: (a: DriveAc
         spaceId: scope.spaceId, operation: intent.operation, replayed: false, ...times() };
       db.receipts.set(id, { intent, receipt });
       const copy = { ...receipt };
-      pending.set(id, copy);
+      pending.set(id, [copy]);
       return copy;
     },
     finalize() {
       for (const receipt of replayed) if (Date.parse(receipt.expiresAt) <= now()) fail('RECEIPT_EXPIRED');
-      for (const [id, copy] of pending) {
-        const receipt = db.receipts.get(id)!.receipt;
-        Object.assign(receipt, times());
-        Object.assign(copy, receipt);
+      for (const [id, views] of pending) {
+        const set = times();
+        for (const receipt of [db.receipts.get(id)!.receipt, ...views]) Object.assign(receipt, set);
       }
     }
   };
