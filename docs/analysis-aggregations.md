@@ -28,7 +28,7 @@ These paths, in `packages/postgres/src`, are the guarantee's whole extent (`*` i
 ```text
 aggregations.ts: *
 commit-deadline.ts: *
-index.ts: comparison, predicateColumn, sqlOperator, validPredicateValue, valueString, scalarString, predicateFilter, snapshotPredicates, parseSerializedPredicates, predicateDataKeys, snapshotInValues, snapshotPredicate, arrayHas, validScope, mapValues, setValues, AuthorityTransaction.close, AuthorityTransaction.checkScope, AuthorityTransaction.compilePredicates
+authority.ts: comparison, predicateColumn, sqlOperator, validPredicateValue, valueString, scalarString, predicateFilter, snapshotPredicates, parseSerializedPredicates, predicateDataKeys, snapshotInValues, snapshotPredicate, arrayHas, validScope, mapValues, setValues, AuthorityTransaction.close, AuthorityTransaction.checkScope, AuthorityTransaction.compilePredicates
 schema.ts: includes, distinct, any, scalarLength, scalarString, utcInstant
 sources.ts: serialized, fields, within, handBack, transact
 ```
