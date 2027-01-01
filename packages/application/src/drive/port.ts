@@ -30,7 +30,18 @@ export interface DriveStore {
   /** Jobs only. Fence expired sessions across actors before returning private cleanup work.
    * A failed cleanup stays eligible. Actor-scoped stores reject this operation. */
   expireUploads(limit: number, deadline: number): Promise<ExpiredUpload[]>;
+  /** Jobs only. Uploads pending for at least pendingMs, across actors and placements, with an ID after the given one and
+   * in byte order of the ID. Actor-scoped stores reject this operation. */
+  stalledUploads(pendingMs: number, after: string, limit: number, deadline: number): Promise<StalledUpload[]>;
   transaction<T>(scope: DriveScope, run: (tx: DriveTx) => Promise<T>): Promise<T>;
+}
+
+export interface StalledUpload {
+  sessionId: string;
+  /** A write transaction as the actor and under the placement of the session, with files:write on its collection only.
+   * It needs no live credential, grant or current placement, because those may be why the upload is still pending.
+   * All else holds as in a transaction of the actor. */
+  transaction<T>(run: (tx: DriveTx) => Promise<T>): Promise<T>;
 }
 
 export interface ExpiredUpload {
@@ -172,4 +183,7 @@ export interface DriveHooks {
    * and compute chunk digests in one pass. Recheck session, fence, authority, target,
    * placement and version at promotion. Failed checks never replace verified content. */
   verifyUpload(sessionId: string, fence: number, signal: AbortSignal): Promise<void>;
+  /** Jobs only. Fail every version that waited longer than pendingTtlMs for its verification. An upload that cannot be
+   * failed is named in left and does not stop the others. */
+  failStalledUploads(signal: AbortSignal): Promise<{ failed: number; left: string[] }>;
 }

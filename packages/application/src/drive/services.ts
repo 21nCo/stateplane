@@ -12,7 +12,7 @@ import { createDriveRead } from './read.js';
 import { createDriveFeed } from './feed.js';
 import { createDriveLocks } from './locks.js';
 import { createDriveUploads } from './uploads.js';
-import { verifyUpload } from './verify.js';
+import { failStalledUploads, verifyUpload } from './verify.js';
 
 function invalid(): never { throw new TransportFailure('INVALID_ARGUMENT'); }
 
@@ -26,7 +26,8 @@ export function createDriveDeps(options: DriveOptions): DriveDeps {
   if (bounds.chunkBytes !== defaultDriveBounds.chunkBytes || bounds.minPartBytes < defaultDriveBounds.minPartBytes ||
     bounds.partBytes < bounds.minPartBytes || bounds.maxParts > defaultDriveBounds.maxParts) invalid();
   const hooks: DriveDeps['hooks'] = { withDriveMutation, assertDriveLocks, appendDriveEvent,
-    verifyUpload: (sessionId, fence, signal) => verifyUpload(deps, sessionId, fence, signal) };
+    verifyUpload: (sessionId, fence, signal) => verifyUpload(deps, sessionId, fence, signal),
+    failStalledUploads: signal => failStalledUploads(deps, signal) };
   const deps: DriveDeps = Object.freeze({
     ...options, cursors: cursors as DriveDeps['cursors'], now: options.now ?? Date.now,
     id: options.id ?? (() => crypto.randomUUID()), token: options.token ?? (() => crypto.randomUUID()),

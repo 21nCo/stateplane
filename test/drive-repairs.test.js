@@ -15,16 +15,16 @@ const at = { collectionId, parentId: null };
 const data = new TextEncoder().encode('content');
 const sha256 = createHash('sha256').update(data).digest('hex');
 
-function setup() {
+function setup(extra = {}) {
   const stamp = new Date(0).toISOString();
   const access = ['files:read', 'files:write'].map(capability => ({ collectionId, capability }));
-  const store = createMemoryDriveStore({ spaceId, ownerId,
+  const store = createMemoryDriveStore({ spaceId, ownerId, ...extra,
     roots: [{ collectionId, name: 'Drive', reserved: false, revision: 1, createdAt: stamp, updatedAt: stamp, deletedAt: null }],
     agents: [{ credentialId: agent.credentialId, principalId: 'test-principal', access },
       { credentialId: writer.credentialId, principalId: 'test-writer', access: [access[1]] }] });
   const blobs = new MemoryBlobStore();
   const multipart = { ...createMemoryMultipart(blobs) };
-  const options = { store, blobs, multipart };
+  const options = { store, blobs, multipart, ...extra };
   const drive = createDriveServices(createDriveDeps(options));
   const open = (key = 'test-open', target = { parentId: null, name: 'file' }) => drive.driveUploads.open(agent, spaceId,
     { collectionId, bytes: data.length, sha256, mimeType: 'text/plain', idempotencyKey: key, target });
@@ -183,5 +183,46 @@ test('a folder, a root or a folder to replace stays while another credential hol
       await drive.driveLocks.acquire(agent, spaceId, { collectionId, nodeId: other.nodeId });
     }
     await remove('test-done');
+  }
+});
+
+test('a version that waited six hours fails, and one bad row does not stop the rest', async () => {
+  let time = Date.now();
+  const f = setup({ now: () => time });
+  const sent = [];
+  for (const name of ['one', 'two', 'three', 'broken']) sent.push(await f.send('test-' + name, { parentId: null, name }));
+  const head = nodeId => f.drive.stat(owner, spaceId, { collectionId, nodeId });
+  const broken = sent[3].sessionId;
+  const store = { ...f.store, stalledUploads: async (...args) => (await f.store.stalledUploads(...args)).map(u =>
+    u.sessionId === broken ? { ...u, transaction: async () => { throw new Error('one bad row'); } } : u) };
+  const { hooks } = createDriveDeps({ ...f.options, store });
+  const job = () => hooks.failStalledUploads(AbortSignal.timeout(5000));
+  for (const { sessionId } of sent) await f.blobs.delete('drive/test-space/staging/' + sessionId);
+  f.store.setPlacement(2);
+  f.store.revoke(agent.credentialId);
+  time += 21_599_000;
+  assert.deepEqual(await job(), { failed: 0, left: [] });
+  await assert.rejects(f.drive.driveRoots(owner, spaceId,
+    { op: 'delete_root', collectionId, expectedRevision: 1, idempotencyKey: 'test-early' }), { code: 'VERSION_PENDING' });
+  time += 1001;
+  assert.deepEqual(await job(), { failed: 3, left: [broken] });
+  for (const { nodeId } of sent.slice(0, 3)) {
+    const node = await head(nodeId);
+    assert.deepEqual([node.state, node.verifiedVersion], ['failed', null]);
+    await f.drive.mutate(owner, spaceId, { op: 'delete', collectionId, nodeId, expectedRevision: node.revision,
+      idempotencyKey: 'test-delete-' + nodeId });
+  }
+  assert.equal((await head(sent[3].nodeId)).state, 'pending');
+});
+
+test('a lost staging object, a changed placement and a revoked key each have a way out by themselves', async () => {
+  for (const change of [f => f.blobs.delete(f.key), f => f.store.setPlacement(2), f => f.store.revoke(agent.credentialId)]) {
+    let time = Date.now();
+    const f = setup({ now: () => time });
+    const { sessionId, nodeId } = await f.send('test-upload');
+    await change({ ...f, key: 'drive/test-space/staging/' + sessionId });
+    time += 21_600_000;
+    assert.deepEqual(await createDriveDeps(f.options).hooks.failStalledUploads(AbortSignal.timeout(5000)), { failed: 1, left: [] });
+    assert.equal((await f.drive.stat(owner, spaceId, { collectionId, nodeId })).state, 'failed');
   }
 });

@@ -10,9 +10,9 @@ import type { ChunkManifest, UploadSession } from './types.js';
 
 type Binding = NonNullable<DriveDeps['verification']>;
 type Promotion = { objectKey: string; manifest: ChunkManifest };
-type Outcome = Promotion | 'DIGEST_MISMATCH';
+type Outcome = Promotion | 'DIGEST_MISMATCH' | 'VERIFICATION_TIMED_OUT';
 
-async function pending(tx: DriveTx, binding: Binding, sessionId: string, fence: number) {
+async function pending(tx: DriveTx, binding: Omit<Binding, 'credential'>, sessionId: string, fence: number) {
   if (tx.scope.placementGeneration !== binding.placementGeneration) return null;
   const s = await tx.session(sessionId);
   if (!s || s.state !== 'pending' || s.fence !== fence || !s.result ||
@@ -209,4 +209,31 @@ export async function verifyUpload(deps: DriveDeps, sessionId: string, fence: nu
     return true;
   });
   if (committed) await deps.blobs.delete(start.s.stagingKey);
+}
+
+export async function failStalledUploads(deps: DriveDeps, signal: AbortSignal): Promise<{ failed: number; left: string[] }> {
+  const deadline = Math.min(deps.deadline ?? Infinity, deps.now() + deps.bounds.timeoutMs);
+  const limit = 100;
+  const left: string[] = [];
+  let failed = 0, after = '';
+  for (;;) {
+    const page = await deps.store.stalledUploads(deps.bounds.pendingTtlMs, after, limit, deadline);
+    for (const upload of page) {
+      signal.throwIfAborted();
+      const { sessionId } = upload;
+      try {
+        if (await upload.transaction(async tx => {
+          const s = await tx.session(sessionId);
+          if (s?.state !== 'pending') return false;
+          const { spaceId, placementGeneration } = tx.scope;
+          const live = await pending(tx, { spaceId, placementGeneration, collectionId: s.collectionId }, sessionId, s.fence);
+          if (!live) throw new TransportFailure('CONFLICT');
+          await finish(deps, tx, live.s, live.node, 'VERIFICATION_TIMED_OUT');
+          return true;
+        })) failed++;
+      } catch { left.push(sessionId); }
+      after = sessionId;
+    }
+    if (page.length < limit) return { failed, left };
+  }
 }

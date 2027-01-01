@@ -30,6 +30,7 @@ export interface DriveCursors {
 
 export const defaultDriveBounds = Object.freeze({
   ...driveBounds, timeoutMs: 30_000, uploadBytes: 5 * 1024 ** 3, uploadTtlMs: 86_400_000,
+  pendingTtlMs: 21_600_000,
   scratchBytes: 1_048_576, scratchTtlMs: 600_000
 });
 export type DriveBounds = Readonly<Record<keyof typeof defaultDriveBounds, number>>;

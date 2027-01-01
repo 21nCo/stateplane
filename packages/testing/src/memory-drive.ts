@@ -22,6 +22,7 @@ export interface MemoryDriveStore extends DriveStore, DriveCursors {
   jobs(): Job[];
   revoke(credentialId: string): void;
   setReadOnly(value: boolean): void;
+  setPlacement(generation: number): void;
 }
 
 function fail(code: StableErrorCode, details?: unknown): never {
@@ -73,8 +74,8 @@ function memoryCursors(now: () => number): DriveCursors {
 /** A serialized copy-on-write fixture. Policy changes stay outside the snapshot so a
  * mid-callback revocation can invalidate even a transaction that has finished its writes. */
 export function createMemoryDriveStore(options: MemoryDriveOptions): MemoryDriveStore {
-  const { spaceId, ownerId, now = Date.now, placementGeneration = 1, receiptTtlMs = 86_400_000 } = options;
-  let { readOnly = false, policyVersion = 1 } = options;
+  const { spaceId, ownerId, now = Date.now, receiptTtlMs = 86_400_000 } = options;
+  let { readOnly = false, policyVersion = 1, placementGeneration = 1 } = options;
   const agents = new Map(structuredClone(options.agents ?? []).map(a => [a.credentialId, a]));
   const revoked = new Set<string>();
   const cursors = memoryCursors(now);
@@ -87,11 +88,23 @@ export function createMemoryDriveStore(options: MemoryDriveOptions): MemoryDrive
     await previous;
     try { return await work(); } finally { release(); }
   }
+  async function commit<T>(scope: DriveAdmission, check: () => void, agent: MemoryDriveAgent | undefined,
+    run: (tx: DriveTx) => Promise<T>) {
+    check();
+    const draft = structuredClone(state);
+    const { tx, finalize } = memoryTx(draft, scope, check, agent, now, cursors, receiptTtlMs);
+    await tx.require(scope.access);
+    const result = await runDriveTransaction(tx, run, finalize);
+    check();
+    state = draft;
+    return result;
+  }
   return {
     ...cursors,
     jobs: () => structuredClone(state.jobs),
     revoke(id) { revoked.add(id); policyVersion++; },
     setReadOnly(value) { readOnly = value; policyVersion++; },
+    setPlacement(generation) { placementGeneration = generation; },
     async expireUploads(limit, deadline) {
       if (!positive(limit) || limit > 100 || !positive(deadline)) fail('INVALID_ARGUMENT');
       return exclusive(async () => {
@@ -114,6 +127,30 @@ export function createMemoryDriveStore(options: MemoryDriveOptions): MemoryDrive
           });
       });
     },
+    async stalledUploads(pendingMs, after, limit, deadline) {
+      if (!positive(pendingMs) || !positive(limit) || limit > 100 || !positive(deadline)) fail('INVALID_ARGUMENT');
+      return exclusive(async () => {
+        const time = now();
+        if (time >= deadline) fail('BACKPRESSURE');
+        return [...state.sessions.values()].filter(s => s.state === 'pending' && byBytes(s.sessionId, after) > 0 &&
+          Date.parse(s.updatedAt) <= time - pendingMs)
+          .sort((a, b) => byBytes(a.sessionId, b.sessionId)).slice(0, limit)
+          .map(({ sessionId, collectionId, credentialId, principalId, placementGeneration }) => ({
+            sessionId,
+            transaction: run => exclusive(() => {
+              const owner = principalId === ownerId;
+              const access: DriveAccess[] = [{ collectionId, capability: 'files:write' }];
+              const scope: DriveAdmission = Object.freeze({ credential: owner
+                ? { kind: 'session', credentialId, userPrincipalId: principalId } : { kind: 'api-key', credentialId },
+                spaceId, access, mode: 'write', deadline, principalId, owner, placementGeneration, policyVersion, readOnly });
+              return commit(scope, () => {
+                if (now() >= deadline) fail('BACKPRESSURE');
+                if (readOnly) fail('SPACE_UNAVAILABLE');
+              }, { credentialId, principalId, access }, run);
+            })
+          }));
+      });
+    },
     async transaction(input, run) {
       const fixed = snapshotDriveScope(input);
       return exclusive(async () => {
@@ -129,14 +166,7 @@ export function createMemoryDriveStore(options: MemoryDriveOptions): MemoryDrive
             (agent?.expiresAt !== undefined && !(agent.expiresAt > now()))) fail('FORBIDDEN');
           if (readOnly && mode === 'write') fail('SPACE_UNAVAILABLE');
         };
-        check();
-        const draft = structuredClone(state);
-        const { tx, finalize } = memoryTx(draft, scope, check, agent, now, cursors, receiptTtlMs);
-        await tx.require(fixed.access);
-        const result = await runDriveTransaction(tx, run, finalize);
-        check();
-        state = draft;
-        return result;
+        return commit(scope, check, agent, run);
       });
     }
   };
