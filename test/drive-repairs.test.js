@@ -24,22 +24,35 @@ function setup() {
   const multipart = { ...createMemoryMultipart(blobs) };
   const options = { store, blobs, multipart };
   const drive = createDriveServices(createDriveDeps(options));
-  const open = (key = 'test-open') => drive.driveUploads.open(agent, spaceId, { collectionId, bytes: data.length, sha256,
-    mimeType: 'text/plain', idempotencyKey: key, target: { parentId: null, name: 'file' } });
-  return { store, blobs, multipart, options, drive, open };
+  const open = (key = 'test-open', target = { parentId: null, name: 'file' }) => drive.driveUploads.open(agent, spaceId,
+    { collectionId, bytes: data.length, sha256, mimeType: 'text/plain', idempotencyKey: key, target });
+  /** Open, send the one part and complete. The version is pending until verify() has run. */
+  async function send(key, target) {
+    const { sessionId } = await open(key, target);
+    await drive.driveUploads.part(agent, spaceId, { collectionId, sessionId, idempotencyKey: key + '-part',
+      part: { partNumber: 1, bytes: data.length, sha256 }, body: new Blob([data]).stream() });
+    const { nodeId } = await drive.driveUploads.complete(agent, spaceId, { collectionId, sessionId, idempotencyKey: key + '-complete' });
+    return { sessionId, nodeId };
+  }
+  async function verify(sessionId) {
+    const deps = createDriveDeps({ ...options, verification: { spaceId, collectionId, credential: agent, placementGeneration: 1 } });
+    const { fence } = await store.transaction({ credential: agent, spaceId, deadline: Date.now() + 5000, mode: 'read',
+      access: [{ collectionId, capability: 'files:write' }] }, tx => tx.session(sessionId));
+    await verifyUpload(deps, sessionId, fence, AbortSignal.timeout(5000));
+  }
+  async function upload(key = 'test-upload', target) {
+    const { sessionId, nodeId } = await send(key, target);
+    await verify(sessionId);
+    return drive.stat(owner, spaceId, { collectionId, nodeId });
+  }
+  return { store, blobs, multipart, options, drive, open, send, verify, upload };
 }
 
 test('a lock taken after an upload was completed does not stop its verification', async () => {
-  const { store, options, drive, open } = setup();
-  const { sessionId } = await open();
-  await drive.driveUploads.part(agent, spaceId, { collectionId, sessionId, idempotencyKey: 'test-part',
-    part: { partNumber: 1, bytes: data.length, sha256 }, body: new Blob([data]).stream() });
-  const { nodeId } = await drive.driveUploads.complete(agent, spaceId, { collectionId, sessionId, idempotencyKey: 'test-complete' });
+  const { drive, send, verify } = setup();
+  const { sessionId, nodeId } = await send('test-upload');
   const lock = await drive.driveLocks.acquire(owner, spaceId, { collectionId, nodeId });
-  const deps = createDriveDeps({ ...options, verification: { spaceId, collectionId, credential: agent, placementGeneration: 1 } });
-  const { fence } = await store.transaction({ credential: agent, spaceId, deadline: Date.now() + 5000, mode: 'read',
-    access: [{ collectionId, capability: 'files:write' }] }, tx => tx.session(sessionId));
-  await verifyUpload(deps, sessionId, fence, AbortSignal.timeout(5000));
+  await verify(sessionId);
   const node = await drive.stat(owner, spaceId, { collectionId, nodeId });
   assert.equal(node.state, 'verified');
   assert.equal(await drive.driveLocks.check(owner, spaceId, { collectionId, nodeId }, lock.lockToken), node.revision);
@@ -79,4 +92,38 @@ test('a move with a lock on the source and one on the free name keeps the lock o
 test('the local database URL refuses a port outside the TCP range', () => {
   for (const port of [0, 65536, -1, 'x', '1e3']) assert.throws(() => localDatabaseUrl('test-password', { port }), /TCP port/);
   assert.equal(new URL(localDatabaseUrl('test-password', { port: 65535 })).port, '65535');
+});
+
+test('a read hands out its body only if rights, file, version and placement still hold after storage opened', async () => {
+  const cases = [
+    ['FORBIDDEN', ({ store }) => store.revoke(agent.credentialId)],
+    ['NOT_FOUND', ({ remove }) => remove()],
+    ['STALE_PLACEMENT', ({ move }) => move()],
+    [null, ({ overwrite }) => overwrite()]
+  ];
+  for (const [code, change] of cases) for (const range of [undefined, 'bytes=1-2']) {
+    const f = setup();
+    const { nodeId, revision } = await f.upload();
+    const ref = { collectionId, nodeId };
+    let moved = false, cancelled = 0, armed = true, sent = false;
+    const { get } = f.blobs;
+    const store = { ...f.store, transaction: (scope, run) => f.store.transaction(scope, tx =>
+      run(moved ? { ...tx, scope: { ...tx.scope, placementGeneration: 2 } } : tx)) };
+    const blobs = { get: async (...args) => {
+      const found = await get.apply(f.blobs, args);
+      if (!armed || args[0].includes('/manifests/')) return found;
+      armed = false;
+      await change({ ...f, move: () => { moved = true; },
+        remove: () => f.drive.mutate(owner, spaceId, { op: 'delete', ...ref, expectedRevision: revision, idempotencyKey: 'test-delete' }),
+        overwrite: () => f.upload('test-later', { nodeId, expectedRevision: revision }) });
+      const bytes = new Uint8Array(await new Response(found.body).arrayBuffer());
+      return { ...found, body: new ReadableStream({ pull(c) { if (sent) c.close(); else { sent = true; c.enqueue(bytes); } },
+        cancel() { cancelled++; } }, { highWaterMark: 0 }) };
+    } };
+    const read = createDriveServices(createDriveDeps({ ...f.options, store, blobs })).drive.read(agent, spaceId, ref, { range });
+    if (code) await assert.rejects(read, { code });
+    else assert.equal(await new Response((await read).body).text(), range ? 'on' : 'content');
+    await new Promise(setImmediate);
+    assert.equal(cancelled, code ? 1 : 0);
+  }
 });
