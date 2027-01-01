@@ -297,3 +297,26 @@ test('a part is not written twice under one provider upload while the first call
     assert.equal((await f.open('test-again')).state, 'open');
   }
 });
+
+test('after an unknown commit the session names the provider upload, whether it landed or was rolled back', async () => {
+  for (const landed of [true, false]) {
+    const f = setup();
+    const { begin } = f.multipart, { transaction } = f.store;
+    let uploadId, aborts = 0;
+    f.multipart.abort = async () => { aborts++; };
+    f.multipart.begin = async (...args) => {
+      ({ uploadId } = await begin.apply(f.multipart, args));
+      f.store.transaction = async (...call) => {
+        f.store.transaction = transaction;
+        if (landed) await transaction(...call);
+        throw new TransportFailure('COMMIT_OUTCOME_UNKNOWN');
+      };
+      return { uploadId };
+    };
+    const { sessionId, state } = await f.open();
+    assert.equal(state, 'open');
+    const session = await transaction({ credential: agent, spaceId, deadline: Date.now() + 5000, mode: 'read',
+      access: [{ collectionId, capability: 'files:write' }] }, tx => tx.session(sessionId));
+    assert.deepEqual([session.providerUploadId, aborts], [uploadId, 0]);
+  }
+});

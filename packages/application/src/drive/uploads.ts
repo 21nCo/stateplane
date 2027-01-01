@@ -255,12 +255,20 @@ export function createDriveUploads(deps: DriveDeps): DriveUploads {
       }
       const { uploadId } = await multipart.begin(stagingKey, mimeType);
       if (!uploadId) fail('PROVIDER_UNAVAILABLE');
-      const opened = await using(ctx, sessionId, async (tx, s) => {
+      let unknown = false;
+      const record = (scope: DriveScope) => using(scope, sessionId, async (tx, s) => {
         const value = s.state === 'opening' ? await advance(tx, s, { state: 'open', providerUploadId: uploadId }) : s;
         return { view: await status(tx, value), chosen: value.providerUploadId };
+      });
+      const opened = await record(ctx).catch(error => {
+        if (!(error instanceof TransportFailure) || error.code !== 'COMMIT_OUTCOME_UNKNOWN') throw error;
+        // Ask once more. A commit that landed has the ID already, and after a rollback this records it for the cleanup.
+        unknown = true;
+        return record({ ...ctx, signal: undefined, deadline: deps.now() + bounds.timeoutMs });
       }).catch(async error => {
-        // An unknown commit may already own the provider ID, so it is kept. Every refusal leaves it without an owner.
-        if (error instanceof TransportFailure && error.code !== 'COMMIT_OUTCOME_UNKNOWN')
+        // As long as the commit may have landed the ID may have an owner, so it is kept. Every refusal leaves it without one.
+        if (error instanceof TransportFailure && error.code !== 'COMMIT_OUTCOME_UNKNOWN' &&
+          !(unknown && error.code === 'BACKPRESSURE'))
           await multipart.abort(stagingKey, uploadId).catch(() => {});
         throw error;
       });
