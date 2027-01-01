@@ -95,6 +95,7 @@ async function transfer(deps: DriveDeps, s: UploadSession, p: StoredPart, body: 
       else last = bytes;
     },
     flush(ctl) {
+      deps.signal?.throwIfAborted();
       if (remaining || !last) reject('INVALID_ARGUMENT');
       if (hash.digest('hex') !== p.sha256) reject('DIGEST_MISMATCH');
       checked = provider.mayWrite = true;

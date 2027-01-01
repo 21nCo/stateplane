@@ -319,6 +319,44 @@ test('a part ends at its deadline when the store took the whole body and never a
   await assert.rejects(part(), { code: 'RECEIPT_PENDING' });
 });
 
+test('a store that goes on after the deadline gets an error, and the part of the retry counts', async () => {
+  for (const [chunks, reads] of [[1, 0], [2, 0], [2, 1], [3, 1]]) {
+    const f = setup({ bounds: { timeoutMs: 300 } });
+    const { putPart } = f.multipart;
+    const { sessionId } = await f.open();
+    const pieces = Array.from({ length: chunks }, (_, i) => data.slice(i * 2, i === chunks - 1 ? undefined : i * 2 + 2));
+    const part = () => f.drive.driveUploads.part(agent, spaceId, { collectionId, sessionId, idempotencyKey: 'test-part',
+      part: { partNumber: 1, bytes: data.length, sha256 },
+      body: new ReadableStream({ start(c) { for (const piece of pieces) c.enqueue(piece); c.close(); } }) });
+    let goOn;
+    const stalled = new Promise(resolve => { goOn = resolve; });
+    const stored = [];
+    let late;
+    f.multipart.putPart = (key, uploadId, number, stream, bytes) => {
+      late = (async () => {
+        const reader = stream.getReader();
+        for (let i = 0; i < reads; i++) await reader.read();
+        await stalled;
+        while (!(await reader.read()).done);
+        stored.push('late');
+      })();
+      late.catch(() => {});
+      return late.then(() => ({ partNumber: number, etag: 'test-late', size: bytes }));
+    };
+    let timer;
+    const limit = new Promise((_, reject) => { timer = setTimeout(reject, 3000, new Error('waited past the deadline')); });
+    await assert.rejects(Promise.race([part(), limit]), { code: 'BACKPRESSURE' });
+    clearTimeout(timer);
+    goOn();
+    await assert.rejects(late, undefined, `${chunks} chunks, stalled after ${reads} reads`);
+    // The slot is free, so the store never got the last bytes.
+    f.multipart.putPart = (...args) => { stored.push('retry'); return putPart.apply(f.multipart, args); };
+    await part();
+    assert.deepEqual(stored, ['retry']);
+    await f.drive.driveUploads.complete(agent, spaceId, { collectionId, sessionId, idempotencyKey: 'test-complete' });
+  }
+});
+
 test('after an unknown commit the session names the provider upload, whether it landed or was rolled back', async () => {
   for (const landed of [true, false]) {
     const f = setup();
